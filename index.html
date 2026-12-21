@@ -1,4 +1,4 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d1117"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Project 180"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d1117"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Project 180"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <title>Project 180</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="Ứng dụng cá nhân 180 ngày theo phong cách game nhập vai: nhân vật 6 thuộc tính, XP và cấp độ, quest hằng ngày, mục tiêu, nhật ký phản tư và hành trình sáu giai đoạn. Dữ liệu được lưu riêng cho từng người dùng. Giao diện tối, thẻ và thanh tiến độ, dùng được trên điện thoại. Giống Habitica kết hợp Notion hoặc Linear.">
@@ -579,9 +579,9 @@ const PENALTIES=[
 const EXCUSES=['Nghỉ ngơi hợp lý','Bị ốm','Kiệt sức, cần phục hồi','Công việc phát sinh','Đã cố gắng nhưng chưa hiểu bài','Việc ngoài tầm kiểm soát'];
 const DAY_PEN_CAP=20, WEEK_PEN_CAP=60, DEFAULT_XP_CAP=300;
 const MODES={
- normal:{n:'Thường',lk:1,miss:0,zero:0,cap:0,pen:1,floor:true,desc:'Giống bản cũ. Không tự trừ XP khi bỏ lỡ.'},
- hard:{n:'Khó',lk:1.5,miss:.5,zero:10,cap:80,pen:1.25,floor:true,desc:'Bỏ lỡ quest mất 50% XP của quest. Lên cấp chậm hơn 1,5 lần. Không tụt cấp.'},
- hardcore:{n:'Hardcore',lk:2.2,miss:1,zero:25,cap:200,pen:1.5,floor:false,desc:'Bỏ lỡ quest mất đúng bằng XP của quest. Ngày trắng mất thêm 25. Lên cấp chậm 2,2 lần. Có thể tụt cấp. Ngày bệnh vẫn bị trừ như thường.'}
+ normal:{n:'Thường',lk:.3,miss:0,zero:0,cap:0,pen:1,floor:true,desc:'Không tự trừ XP khi bỏ lỡ. Các mốc cấp độ bằng 30% mốc Hardcore.'},
+ hard:{n:'Khó',lk:.6,miss:.5,zero:10,cap:80,pen:1.25,floor:true,desc:'Bỏ lỡ quest mất 50% XP của quest. Các mốc cấp độ bằng 60% mốc Hardcore. Không tụt cấp.'},
+ hardcore:{n:'Hardcore',lk:1,miss:1,zero:25,cap:200,pen:1.5,floor:false,desc:'Bỏ lỡ quest mất đúng bằng XP của quest. Ngày trắng mất thêm 25. Mốc cấp độ đầy đủ (Lv10 cần 5.000 XP, Lv30 cần 40.000 XP). Có thể tụt cấp. Ngày bệnh vẫn bị trừ như thường.'}
 };
 const MOODS=['Rất tệ','Tệ','Bình thường','Tốt','Rất tốt'];
 const JQ=['Hôm nay tôi đã hoàn thành những gì?','Tôi đã học được điều gì?','Tôi đã thực hành được gì?','Tôi đã làm gì tốt cho gia đình và các mối quan hệ?','Điều gì khiến tôi mất tập trung?','Tôi đã sử dụng thời gian như thế nào?','Tôi có đang giữ lời hứa với bản thân không?','Hôm nay cảm xúc của tôi như thế nào?','Tôi cần cải thiện điều gì?'];
@@ -716,10 +716,14 @@ const saveProfile=patch=>{S.profile={...S.profile,...patch};Store.persistProfile
 
 /* ========== 3. XP, CẤP ĐỘ ========== */
 const mode=()=>MODES[(S.profile&&S.profile.diff)||'hardcore']||MODES.hardcore;
-const T=(L,k)=>Math.round(k*Math.pow(L-1,1.6));
+// Mốc cấp độ: [cấp, tổng XP cần có ở mức Hardcore]. Trong mỗi chặng mọi cấp tốn như nhau, chặng sau đắt hơn chặng trước.
+const MS=[[1,0],[5,1500],[10,5000],[20,18000],[30,40000],[40,75000],[60,160000],[80,300000],[100,500000]];
+const base=L=>{if(L<=1)return 0;for(let i=1;i<MS.length;i++){const[a,x]=MS[i-1],[b,y]=MS[i];if(L<=b){const v=x+(y-x)*((L-a)/(b-a));return v}}return MS[MS.length-1][1]};
+const T=(L,k)=>{const v=base(L)*k/50;return L<=1?0:(v<2000?Math.round(v/5)*5:Math.round(v/50)*50)};
 const lvlInfo=(xp,k0)=>{const k=k0*mode().lk;let L=1;while(L<100&&xp>=T(L+1,k))L++;const a=T(L,k),b=L>=100?a:T(L+1,k);return{L,a,b,into:xp-a,need:b-a,pct:L>=100?100:clamp(Math.round((xp-a)/(b-a)*100),0,100)}};
 const K_ALL=50,K_ATTR=25;
 const TITLES=[[1,'Người khởi hành'],[5,'Học đồ'],[10,'Thợ học việc'],[20,'Kỹ sư tập sự'],[30,'Kiến trúc sư học việc'],[40,'Thợ cả'],[60,'Bậc thầy'],[80,'Huyền thoại'],[100,'Kiến trúc sư cuộc đời']];
+const xpAt=L=>T(L,K_ALL*mode().lk);
 const titleFor=L=>{let t=TITLES[0][1];for(const[a,b]of TITLES)if(L>=a)t=b;return t};
 const totals=()=>mm('totals',()=>{let sum=0;const a={};AKEYS.forEach(k=>a[k]=0);list('xp').forEach(t=>{sum+=t.delta||0;if(t.attr&&a[t.attr]!==undefined)a[t.attr]+=t.delta||0});AKEYS.forEach(k=>a[k]=Math.max(0,a[k]));return{total:Math.max(0,sum),attr:a}});
 const snapLv=()=>{const t=totals();const o={all:lvlInfo(t.total,K_ALL).L,attr:{}};AKEYS.forEach(k=>o.attr[k]=lvlInfo(t.attr[k],K_ATTR).L);return o};
@@ -944,7 +948,7 @@ const phaseMetrics=p=>{
  return{days,j,xp};
 };
 
-window.P180={$,esc,pad,ymd,parse,addDays,today,diffDays,weekStart,fmt,sgn,uid,clamp,dShort,dLong,tm,timeout,wait,ic,ICONS,ATTRS,AKEYS,acol,DIFF,CATS,catOf,PENALTIES,EXCUSES,DAY_PEN_CAP,WEEK_PEN_CAP,DEFAULT_XP_CAP,MOODS,JQ,WQ,MANTRAS,PHASES,STARTER,MODS,LIVE,COLLS,S,list,Store,put,del,saveProfile,touch,mm,T,lvlInfo,K_ALL,K_ATTR,titleFor,totals,snapLv,xpList,isRecovery,validComps,byDate,compsFor,questAlive,applies,schedFor,weekDone,everDone,todayItems,dayStat,DAYCLS,streaks,xpDay,doComplete,undoComplete,award,applyPenalty,applyAdjust,ctx,ACH,achieved,checkAch,after,dayNo,totalDays,phaseCount,endDate,PH,MODES,mode,settle,phaseOfDay,phaseRange,phaseMetrics,lget,lset,LS};
+window.P180={$,esc,pad,ymd,parse,addDays,today,diffDays,weekStart,fmt,sgn,uid,clamp,dShort,dLong,tm,timeout,wait,ic,ICONS,ATTRS,AKEYS,acol,DIFF,CATS,catOf,PENALTIES,EXCUSES,DAY_PEN_CAP,WEEK_PEN_CAP,DEFAULT_XP_CAP,MOODS,JQ,WQ,MANTRAS,PHASES,STARTER,MODS,LIVE,COLLS,S,list,Store,put,del,saveProfile,touch,mm,T,lvlInfo,K_ALL,K_ATTR,titleFor,totals,snapLv,xpList,isRecovery,validComps,byDate,compsFor,questAlive,applies,schedFor,weekDone,everDone,todayItems,dayStat,DAYCLS,streaks,xpDay,doComplete,undoComplete,award,applyPenalty,applyAdjust,ctx,ACH,achieved,checkAch,after,dayNo,TITLES,MS,xpAt,K_ALL,K_ATTR,totalDays,phaseCount,endDate,PH,MODES,mode,settle,phaseOfDay,phaseRange,phaseMetrics,lget,lset,LS};
 })();
 </script>
 <script>
@@ -980,7 +984,7 @@ function closeModal(){
 }
 const mhead=(t,sub)=>`<div class="row between"><div><h2>${t}</h2>${sub?`<p class="sm dim">${sub}</p>`:''}</div><button class="btn ghost sm" data-act="close" aria-label="Đóng">${ic('x')}</button></div>`;
 function levelUp(L){
- openModal(`<div class="stack lvlup"><div class="up">Lên cấp</div><div class="ring"><div class="big">${L}</div></div><h2>${esc(titleFor(L))}</h2><p class="dim sm">Cấp độ của bạn được tính từ XP có minh chứng, không phải từ số giờ.</p><button class="btn pri" data-act="close">Tiếp tục</button></div>`);
+ openModal(`<div class="stack lvlup"><div class="up">Lên cấp</div><div class="ring"><div class="big">${L}</div></div><h2>${esc(titleFor(L))}</h2>${P.TITLES.some(t=>t[0]===L)?'<span class="chip gold">Mốc mới</span>':''}<p class="dim sm">Cấp độ của bạn được tính từ XP có minh chứng, không phải từ số giờ.</p><button class="btn pri" data-act="close">Tiếp tục</button></div>`);
 }
 
 /* ---------- Thành phần dùng chung ---------- */
@@ -1985,13 +1989,13 @@ U.thumbs=ps=>{
 const pendHtml=()=>PH.pending.map(p=>`<span class="th-wrap"><span class="th">${imgTag(p.id)}</span><button type="button" class="th-x" data-act="ph-unpend" data-id="${p.id}" aria-label="Bỏ ảnh này">${ic('x')}</button></span>`).join('');
 U.photoBox=(req)=>{
  if(PH.avail===false)return `<div class="hint" data-photo-box>Tải ảnh chưa khả dụng ở chế độ này. Cần mở app bằng tài khoản chủ của artifact (có quyền chỉnh sửa).</div>`;
- return `<div class="stack s2" data-photo-box><div class="up">Ảnh minh chứng (${req?'bắt buộc':'tùy chọn'}, tối đa ${MAXP} ảnh)</div><div class="thumbs" id="ph-list">${pendHtml()}</div><div class="row wrap"><button type="button" class="btn sm" data-act="ph-pick" ${PH.pending.length>=MAXP?'disabled':''}>${ic('plus')}Thêm ảnh</button><span class="hint" id="ph-status">${esc(PH.status)}</span></div><input type="file" id="ph-file" accept="image/*" multiple hidden></div>`;
+ return `<div class="stack s2" data-photo-box><div class="up">Ảnh minh chứng (${req?'bắt buộc':'tùy chọn'}, tối đa ${MAXP} ảnh)</div><div class="thumbs" id="ph-list">${pendHtml()}</div><div class="row wrap"><button type="button" class="btn sm" data-act="ph-pick" ${PH.pending.length>=MAXP?'disabled':''}>${ic('plus')}Thêm ảnh</button><button type="button" class="btn sm" data-act="ph-cam" ${PH.pending.length>=MAXP?'disabled':''}>Chụp ảnh</button><span class="hint" id="ph-status">${esc(PH.status)}</span></div><input type="file" id="ph-file" accept="image/*" multiple hidden><input type="file" id="ph-cam" accept="image/*" capture="environment" hidden><div class="hint xs">Có thể kéo ảnh thả vào đây (trên máy tính).</div></div>`;
 };
 U.takePhotos=()=>{const a=PH.pending;PH.pending=[];PH.status='';return a};
 const paint=()=>{
  const l=$('#ph-list');if(l)l.innerHTML=pendHtml();
  const s=$('#ph-status');if(s)s.textContent=PH.status;
- const b=$('[data-act=ph-pick]');if(b)b.disabled=PH.busy||PH.pending.length>=MAXP;
+ const b=$('[data-act=ph-pick]');if(b)b.disabled=PH.busy||PH.pending.length>=MAXP;const b2=$('[data-act=ph-cam]');if(b2)b2.disabled=PH.busy||PH.pending.length>=MAXP;
 };
 const paintAvail=()=>document.querySelectorAll('[data-photo-box]').forEach(b=>{b.outerHTML=U.photoBox()});
 
@@ -2035,7 +2039,7 @@ async function addFiles(files){
  const a=await getAssets();
  if(!a){paintAvail();toast('Không tải ảnh lên được: cần quyền chỉnh sửa artifact');return}
  const room=MAXP-PH.pending.length;if(room<=0){toast(`Tối đa ${MAXP} ảnh`);return}
- const fs=files.filter(f=>/^image\//.test(f.type)).slice(0,room);
+ const fs=files.filter(f=>/^image\//.test(f.type)||/\.(heic|heif|jpe?g|png|webp)$/i.test(f.name||'')).slice(0,room);
  if(!fs.length){toast('Hãy chọn file ảnh');return}
  PH.busy=true;let ok=0;
  for(let i=0;i<fs.length;i++){
@@ -2044,13 +2048,16 @@ async function addFiles(files){
    if(fs[i].size>25*1024*1024)throw{code:'big'};
    const c=await compress(fs[i]);const r=await up(a,c.blob);
    PH.pending.push({id:r.id,w:c.w,h:c.h,ts:Date.now(),name:(fs[i].name||'').slice(0,60)});ok++;
-  }catch(e){toast(errMsg(e));if(e&&(e.code==='quota_or_state'||e.code==='rate_limited'))break}
+  }catch(e){toast(/hei[cf]/i.test((fs[i].type||'')+(fs[i].name||''))?'Trình duyệt này không đọc được ảnh HEIC. Hãy chụp trực tiếp bằng nút Chụp ảnh hoặc đổi sang JPG/PNG.':errMsg(e));if(e&&(e.code==='quota_or_state'||e.code==='rate_limited'))break}
  }
  PH.busy=false;PH.status=ok?`Đã thêm ${ok} ảnh`:'';paint();
 }
+document.addEventListener('dragover',e=>{const b=e.target.closest&&e.target.closest('[data-photo-box]');if(b){e.preventDefault();b.style.outline='2px dashed var(--accent)'}});
+document.addEventListener('dragleave',e=>{const b=e.target.closest&&e.target.closest('[data-photo-box]');if(b)b.style.outline=''});
+document.addEventListener('drop',e=>{const b=e.target.closest&&e.target.closest('[data-photo-box]');if(!b)return;e.preventDefault();b.style.outline='';const fs=[...((e.dataTransfer&&e.dataTransfer.files)||[])];if(fs.length)addFiles(fs)});
 document.addEventListener('change',e=>{
  const el=e.target;
- if(el&&el.id==='ph-file'){const fs=[...el.files];el.value='';addFiles(fs)}
+ if(el&&(el.id==='ph-file'||el.id==='ph-cam')){const fs=[...el.files];el.value='';addFiles(fs)}
 });
 function discard(){
  const ps=PH.pending;PH.pending=[];PH.status='';if(!ps.length)return;
@@ -2063,6 +2070,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal-root [dat
 window.addEventListener('hashchange',discard);
 Object.assign(A,{
  'ph-pick':()=>{const i=$('#ph-file');if(i)i.click()},
+ 'ph-cam':()=>{const i=$('#ph-cam');if(i)i.click()},
  'ph-unpend':async el=>{
   const id=el.dataset.id;PH.pending=PH.pending.filter(p=>p.id!==id);paint();
   const a=await getAssets();try{if(a)await a.delete(id)}catch(e){}
@@ -2123,6 +2131,9 @@ Object.assign(A,{
   U.render();
  },
  'ev-filter':el=>{V.evF=el.dataset.k;U.render()},
+ 'ev-month':el=>{V.evM=el.dataset.m;U.render()},
+ 'ev-month-del':el=>{const m=el.dataset.m;const n=allPhotos().filter(x=>(x.date||'').slice(0,7)===m).length;openModal(`${mhead('Xóa ảnh tháng '+m.slice(5)+'/'+m.slice(0,4)+'?')}<p class="sm dim">${n} ảnh sẽ bị xóa vĩnh viễn khỏi kho lưu trữ. Quest, nhật ký, XP và huy hiệu vẫn giữ nguyên, chỉ mất ảnh. Hãy tải Sao lưu ZIP trước.</p><div class="row wrap" style="justify-content:flex-end"><button class="btn" data-act="close">Hủy</button><button class="btn" data-act="bk-zip">Tải ZIP trước</button><button class="btn dng" data-act="ev-month-del-ok" data-m="${m}">Xóa ${n} ảnh</button></div>`)},
+ 'ev-month-del-ok':async el=>{const m=el.dataset.m;const its=allPhotos().filter(x=>(x.date||'').slice(0,7)===m);closeModal();let n=0;for(const it of its){await removePhoto(it);n++;if(n%5===0)toast(`Đang xóa ${n}/${its.length}…`)}PH.usageT=0;V.evM='all';toast(`Đã xóa ${n} ảnh`);U.render()},
  'ev-new':()=>openModal(`${mhead('Thêm minh chứng','Ảnh kèm mô tả, ví dụ: mạch đã lắp, màn hình chạy chương trình PLC.')}<form data-form="ev" class="stack">${field('Mô tả (ít nhất 5 ký tự)','<input type="text" name="caption" required minlength="5" maxlength="120">')}<div class="fgrid">${field('Thuộc tính',`<select name="attr">${opts(AKEYS.map(k=>[k,ATTRS[k].n]),'craft')}</select>`)}${field('Ngày','<input type="date" name="date" max="'+today()+'" value="'+today()+'">')}</div>${U.photoBox(true)}<div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-act="close">Hủy</button><button class="btn pri" type="submit">Lưu minh chứng</button></div></form>`)
 });
 FORMS.ev=f=>{
@@ -2133,14 +2144,20 @@ FORMS.ev=f=>{
  put('evidence',{id:uid(),date:f.elements.date.value||today(),caption:cap,attr:f.elements.attr.value,photos,ts:Date.now()});
  touch();closeModal();toast('Đã lưu minh chứng');U.render();
 };
+const monthBar=(all,mo)=>{
+ const c={};all.forEach(x=>{const m=(x.date||'').slice(0,7);if(m)c[m]=(c[m]||0)+1});
+ const ms=Object.keys(c).sort().reverse();if(ms.length<2&&mo==='all')return '';
+ const lab=m=>'Th '+m.slice(5)+'/'+m.slice(0,4);
+ return `<div class="seg" role="group" aria-label="Lọc theo tháng" style="flex-wrap:wrap"><button aria-pressed="${mo==='all'}" data-act="ev-month" data-m="all">Mọi tháng</button>${ms.map(m=>`<button aria-pressed="${mo===m}" data-act="ev-month" data-m="${m}">${lab(m)} (${c[m]})</button>`).join('')}</div>${mo!=='all'&&c[mo]?`<div class="row wrap"><span class="sm dim">${c[mo]} ảnh trong ${lab(mo)}. Ước tính khoảng ${(c[mo]*0.3).toFixed(0)} MB.</span><button class="btn sm dng" data-act="ev-month-del" data-m="${mo}">Xóa ảnh ${lab(mo)}</button></div>`:''}`;
+};
 U.evidenceView=()=>{
  const all=allPhotos().sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
  const cnt={};all.forEach(x=>cnt[x.kind]=(cnt[x.kind]||0)+1);
- const f=V.evF;const shown=f==='all'?all:all.filter(x=>x.kind===f);
+ const f=V.evF;V.evM=V.evM||'all';const mo=V.evM;const s0=f==='all'?all:all.filter(x=>x.kind===f);const shown=mo==='all'?s0:s0.filter(x=>(x.date||'').slice(0,7)===mo);
  return `<div class="sec-h"><div><h2>Minh chứng</h2><p class="sm dim">${all.length} ảnh. Gắn từ quest, mục tiêu, nhật ký, phiên học, hoặc thêm riêng ở đây.</p></div><div class="row wrap"><button class="btn" data-act="bk-zip">${ic('dl')}Sao lưu ZIP</button><button class="btn pri" data-act="ev-new">${ic('plus')}Thêm minh chứng</button></div></div>
  ${PH.avail===false?banner('warn','alert','Tải ảnh lên chưa khả dụng ở chế độ này. Cần mở app bằng tài khoản chủ của artifact (có quyền chỉnh sửa).'):''}
  ${all.length?`<div class="seg" role="group" aria-label="Lọc theo nguồn">${[['all','Tất cả',all.length],...Object.entries(KL).filter(([k])=>cnt[k]).map(([k,l])=>[k,l,cnt[k]])].map(([k,l,n])=>`<button aria-pressed="${f===k}" data-act="ev-filter" data-k="${k}">${l} (${n})</button>`).join('')}</div>
- <div class="gal">${shown.map(x=>`<div class="stack s2" style="min-width:0"><button type="button" class="th" data-act="ph-open" data-id="${x.id}" aria-label="Xem ảnh: ${esc(x.label)}">${imgTag(x.id)}</button><div class="xs" style="overflow-wrap:anywhere"><b>${esc(x.label.slice(0,60))}</b><br><span class="mute">${KL[x.kind]} · ${dShort(x.date)}</span></div></div>`).join('')}</div>`
+ ${monthBar(all,mo)}<div class="gal">${shown.map(x=>`<div class="stack s2" style="min-width:0"><button type="button" class="th" data-act="ph-open" data-id="${x.id}" aria-label="Xem ảnh: ${esc(x.label)}">${imgTag(x.id)}</button><div class="xs" style="overflow-wrap:anywhere"><b>${esc(x.label.slice(0,60))}</b><br><span class="mute">${KL[x.kind]} · ${dShort(x.date)}</span></div></div>`).join('')}</div>`
  :empty('Chưa có ảnh minh chứng','Ảnh được gắn khi bạn hoàn thành quest cần minh chứng, đánh dấu mốc, viết nhật ký hoặc kết thúc phiên học. Bạn cũng có thể thêm ảnh riêng bằng nút bên trên.')}
  <p class="hint">Ảnh được nén còn tối đa 1600 px và lưu trong kho tệp của artifact. Nếu bạn chia sẻ link artifact cho người khác, họ có thể thấy ảnh. Hãy sao lưu ZIP định kỳ để có bản trên máy.</p>`;
 };
@@ -3931,11 +3948,168 @@ U.post=()=>{
 <script>
 (()=>{
 'use strict';
+const P=window.P180,U=window.UI;
+const {$,esc,today,ic,S,list,put,del,Store,fmt,addDays,diffDays,ymd,parse,totals,lvlInfo,K_ALL,TITLES,xpAt,mode,saveProfile,totalDays,dayNo,endDate,clamp}=P;
+const {A,FORMS,V,toast,banner,openModal,closeModal,mhead,field,opts}=U;
+const lget=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lset=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const ldel=k=>{try{localStorage.removeItem(k)}catch(e){}};
+const route=()=>(location.hash||'#overview').slice(1).split('?')[0];
+
+/* ===== 1. Các mốc cấp độ (trang Nhân vật) ===== */
+function msCard(){
+ const t=totals().total,li=lvlInfo(t,K_ALL);
+ const nxt=TITLES.find(x=>x[0]>li.L);
+ let prevL=1;TITLES.forEach(x=>{if(x[0]<=li.L)prevL=x[0]});
+ const a=xpAt(prevL),b=nxt?xpAt(nxt[0]):a;
+ const pct=nxt?clamp(Math.round((t-a)/(b-a)*100),0,100):100;
+ const rows=TITLES.map(([L,n])=>{const r=li.L>=L,cur=(L===prevL);
+  return `<div class="tx"><div class="stack s2" style="min-width:0"><b class="sm">${r?'✓ ':''}Lv ${L} · ${esc(n)}${cur?' (hiện tại)':''}</b><span class="xs mute">cần tổng ${fmt(xpAt(L))} XP</span></div><span class="chip ${r?'ok':''}">${r?'Đã đạt':'Còn '+fmt(Math.max(0,xpAt(L)-t))}</span></div>`}).join('');
+ return `<section class="card stack" id="ms-card"><div class="row between wrap"><h2>Các mốc cấp độ</h2><span class="chip">Chế độ ${esc(mode().n)}</span></div>
+ ${nxt?`<p class="sm">Mốc kế tiếp: <b>Lv ${nxt[0]} · ${esc(nxt[1])}</b>. Còn <b>${fmt(Math.max(0,b-t))} XP</b>.</p><div class="bar"><i style="width:${pct}%"></i></div><p class="xs mute">${fmt(t)} / ${fmt(b)} XP (từ mốc Lv ${prevL}: ${fmt(a)} XP)</p>`:'<p class="sm">Bạn đã đạt mốc cao nhất.</p>'}
+ <div>${rows}</div><p class="hint">Trong mỗi chặng, mọi cấp tốn số XP như nhau. Chặng sau đắt hơn chặng trước. Đổi độ khó sẽ đổi mốc XP.</p></section>`;
+}
+
+/* ===== 2. Heatmap cả hành trình (trang Phân tích) ===== */
+function heat(){
+ const p=S.profile;if(!p)return '';
+ const g={},m={};list('xp').forEach(x=>{if(!x.date)return;if(x.delta>0)g[x.date]=(g[x.date]||0)+x.delta;else if(x.delta<0)m[x.date]=(m[x.date]||0)-x.delta});
+ const t=today();let end=t<endDate()?t:endDate();
+ let start=p.startDate;const maxCols=53;
+ const dow=d=>(parse(d).getDay()+6)%7;
+ let s0=addDays(start,-dow(start));
+ let cols=Math.floor(diffDays(addDays(end,6-dow(end)),s0)/7)+1;
+ if(cols>maxCols){s0=addDays(addDays(end,6-dow(end)),-maxCols*7+1);cols=maxCols}
+ const vals=Object.values(g).sort((a,b)=>a-b);const q=i=>vals.length?vals[Math.min(vals.length-1,Math.floor(vals.length*i))]:1;
+ const q1=q(.25),q2=q(.5),q3=q(.75);
+ let cells='',on=0,miss=0;
+ for(let c=0;c<cols;c++)for(let r=0;r<7;r++){
+  const d=addDays(s0,c*7+r);const out=d<start||d>end;
+  if(out){cells+='<i style="visibility:hidden"></i>';continue}
+  const x=g[d]||0,y=m[d]||0;let bg='var(--card-2)',lv=0;
+  if(x>0){on++;lv=x>=q3?4:x>=q2?3:x>=q1?2:1;bg=`color-mix(in srgb,var(--accent) ${[0,28,50,75,100][lv]}%,var(--card-2))`}
+  else if(y>0){miss++;bg='color-mix(in srgb,var(--danger) 55%,var(--card-2))'}
+  cells+=`<i style="background:${bg}" title="${d}: ${x?'+'+fmt(x)+' XP':'không có XP'}${y?', −'+fmt(y)+' XP trừ':''}"></i>`;
+ }
+ return `<section class="card stack" id="heat-card"><div class="row between wrap"><h2>Bản đồ nhiệt</h2><span class="chip">${on} ngày có XP${miss?' · '+miss+' ngày bị trừ':''}</span></div>
+ <div id="heat-sc" style="overflow-x:auto;padding-bottom:6px"><div style="display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,13px);grid-auto-columns:13px;gap:3px;width:max-content" class="heat">${cells}</div></div>
+ <div class="row wrap xs mute" style="gap:6px;align-items:center">Ít<i style="width:13px;height:13px;border-radius:3px;background:var(--card-2);display:inline-block"></i>${[28,50,75,100].map(n=>`<i style="width:13px;height:13px;border-radius:3px;display:inline-block;background:color-mix(in srgb,var(--accent) ${n}%,var(--card-2))"></i>`).join('')}Nhiều<i style="width:13px;height:13px;border-radius:3px;display:inline-block;margin-left:8px;background:color-mix(in srgb,var(--danger) 55%,var(--card-2))"></i>Bị trừ XP</div>
+ <p class="hint">Mỗi ô là một ngày, màu theo XP kiếm được trong ngày đó. Chỉ vẽ từ dữ liệu thật của bạn.</p></section>`;
+}
+
+/* ===== 3. Mùa mới ===== */
+const seasons=()=>(S.profile&&S.profile.seasons)||[];
+const seasonNo=()=>seasons().length+1;
+function seasonCard(){
+ const p=S.profile,n=dayNo(),fin=n>totalDays();
+ const hist=seasons().map(s=>`<div class="tx"><div class="stack s2"><b class="sm">Mùa ${s.n}</b><span class="xs mute">${s.start} → ${s.end} · ${s.days} ngày · Lv ${s.level} · ${fmt(s.xp)} XP</span></div></div>`).join('');
+ return `<section class="card stack"><div class="row between wrap"><h2>Mùa ${seasonNo()}</h2><span class="chip ${fin?'ok':''}">${fin?'Đã kết thúc':'Ngày '+Math.max(1,n)+'/'+totalDays()}</span></div>
+ <p class="sm dim">Hết một hành trình, bạn có thể bắt đầu mùa mới. XP, cấp độ, huy hiệu và nhật ký được giữ nguyên.</p>
+ <div><button class="btn ${fin?'pri':''}" data-act="season-new">Bắt đầu mùa mới</button></div>${hist}</section>`;
+}
+A['season-new']=()=>openModal(`${mhead('Bắt đầu mùa '+seasonNo(),'Số ngày được đếm lại từ ngày 1.')}<form data-form="season" class="stack">${field('Số ngày của mùa mới',`<select name="days">${opts([[30,'30 ngày'],[60,'60 ngày'],[90,'90 ngày'],[180,'180 ngày'],[365,'365 ngày']],totalDays()>=30&&[30,60,90,180,365].includes(totalDays())?totalDays():180)}</select>`)}${field('Ngày bắt đầu','<input type="date" name="start" value="'+today()+'">')}
+ <p class="sm dim">Giữ nguyên: XP, cấp độ, huy hiệu, nhật ký, quest. Làm mới: bộ đếm ngày, Boss và đánh giá các giai đoạn. Các Boss và đánh giá của mùa này được lưu lại.</p>
+ <div class="row wrap" style="justify-content:flex-end"><button type="button" class="btn" data-act="close">Hủy</button><button class="btn pri" type="submit">Bắt đầu mùa mới</button></div></form>`);
+FORMS.season=f=>{
+ const days=+f.elements.days.value||180;let sd=f.elements.start.value||today();
+ const p=S.profile,t=totals().total,li=lvlInfo(t,K_ALL);
+ const rec={n:seasonNo(),start:p.startDate,end:today()<endDate()?today():endDate(),days:totalDays(),level:li.L,xp:t};
+ const tag='s'+rec.n;
+ list('goals').forEach(g=>{if(g.type==='boss'&&typeof g.phase==='number')put('goals',{...g,phase:tag+'p'+g.phase})});
+ list('reviews').forEach(r=>{const m=/^phase(\d+)-(start|end)$/.exec(r.id||'');if(m){del('reviews',r.id);put('reviews',{...r,id:tag+'-'+r.id})}});
+ saveProfile({seasons:[...seasons(),rec],startDate:sd,totalDays:days,settledThru:addDays(sd>today()?sd:today(),-1),lastSettle:null});
+ P.touch();closeModal();location.hash='overview';toast('Mùa '+(rec.n+1)+' bắt đầu');U.render();
+};
+const prevOv=U.afterOverview;
+U.afterOverview=()=>{
+ let h=prevOv?prevOv():'';
+ if(S.profile&&dayNo()>totalDays())h=`<section class="card stack"><h2>Hành trình mùa ${seasonNo()} đã kết thúc</h2><p class="sm">Bạn đã đi hết ${totalDays()} ngày. Xem lại báo cáo ở tab Phân tích, rồi bắt đầu mùa mới khi sẵn sàng.</p><div><button class="btn pri" data-act="season-new">Bắt đầu mùa mới</button></div></section>`+h;
+ return h;
+};
+
+/* ===== 4. Khóa bằng mã PIN ===== */
+const PINK='p180-pin';
+const enc=new TextEncoder();
+async function hashPin(pin,salt){
+ try{if(window.crypto&&crypto.subtle){const b=await crypto.subtle.digest('SHA-256',enc.encode(salt+':'+pin));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('')}}catch(e){}
+ let h=5381;const s=salt+':'+pin;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return 'f'+h;
+}
+const pinCfg=()=>{try{return JSON.parse(lget(PINK)||'null')}catch(e){return null}};
+const rnd=()=>Array.from(crypto.getRandomValues?crypto.getRandomValues(new Uint8Array(8)):[1,2,3,4,5,6,7,8],x=>x.toString(16)).join('');
+function showLock(){
+ if(!pinCfg()||$('#lock-root'))return;
+ const d=document.createElement('div');d.id='lock-root';
+ d.style.cssText='position:fixed;inset:0;z-index:9999;background:var(--bg);color:var(--fg);display:grid;place-items:center;padding:24px;font-family:var(--font-body)';
+ d.innerHTML=`<form id="lock-f" class="stack" style="width:min(320px,100%);text-align:center;gap:12px;display:grid"><div class="brand-mark" style="margin:0 auto">180</div><h2>Nhập mã PIN</h2><input id="lock-in" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="Mã PIN" style="text-align:center;font-size:1.4rem;letter-spacing:.4em;padding:12px;border-radius:12px;border:1px solid var(--line-2);background:var(--card);color:var(--fg)"><p id="lock-msg" class="sm" role="alert" style="color:var(--danger);min-height:1.3em"></p><button class="btn pri" type="submit">Mở khóa</button><button type="button" class="btn ghost sm" id="lock-forget">Quên mã PIN</button></form>`;
+ document.body.appendChild(d);
+ const inp=$('#lock-in');setTimeout(()=>inp.focus(),30);
+ $('#lock-f').addEventListener('submit',async e=>{e.preventDefault();const c=pinCfg();if(!c){d.remove();return}
+  if(await hashPin(inp.value,c.salt)===c.hash){d.remove();hiddenAt=0}else{$('#lock-msg').textContent='Sai mã PIN';inp.value='';inp.focus()}});
+ $('#lock-forget').addEventListener('click',async()=>{
+  $('#lock-msg').textContent='Đang đặt lại…';ldel(PINK);
+  try{if(window.P180SB&&P180SB.signedIn())await P180SB.signOut()}catch(e){}
+  location.reload();
+ });
+}
+let hiddenAt=0;
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='hidden')hiddenAt=Date.now();
+ else if(pinCfg()&&hiddenAt&&Date.now()-hiddenAt>60000)showLock();
+});
+A['pin-set']=async()=>{
+ const n=$('#pin-new').value,c=pinCfg();
+ if(!/^\d{4,6}$/.test(n)){toast('PIN gồm 4 đến 6 chữ số');return}
+ if(c){const cur=$('#pin-cur')&&$('#pin-cur').value;if(await hashPin(cur||'',c.salt)!==c.hash){toast('Sai mã PIN hiện tại');return}}
+ const salt=rnd();lset(PINK,JSON.stringify({salt,hash:await hashPin(n,salt)}));toast('Đã đặt mã PIN trên thiết bị này');U.render();
+};
+A['pin-off']=async()=>{
+ const c=pinCfg();if(!c)return;const cur=$('#pin-cur')&&$('#pin-cur').value;
+ if(await hashPin(cur||'',c.salt)!==c.hash){toast('Sai mã PIN hiện tại');return}
+ ldel(PINK);toast('Đã tắt mã PIN');U.render();
+};
+A['pin-lock']=()=>showLock();
+function pinCard(){
+ const on=!!pinCfg();
+ return `<section class="card stack"><div class="row between wrap"><h2>Khóa bằng mã PIN</h2><span class="chip ${on?'ok':''}">${on?'Đang bật':'Đang tắt'}</span></div>
+ <p class="sm dim">Mã PIN chỉ lưu trên thiết bị này. Máy tự khóa khi bạn rời app hơn 1 phút. Đây là lớp chắn để người khác không xem lướt, không phải mã hóa dữ liệu.</p>
+ ${on?'<label class="f">PIN hiện tại<input id="pin-cur" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>':''}<label class="f">${on?'PIN mới':'Đặt PIN (4 đến 6 số)'}<input id="pin-new" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+ <div class="row wrap"><button class="btn pri" data-act="pin-set">${on?'Đổi PIN':'Bật PIN'}</button>${on?'<button class="btn" data-act="pin-lock">Khóa ngay</button><button class="btn dng" data-act="pin-off">Tắt PIN</button>':''}</div></section>`;
+}
+
+/* ===== 5. Cài app lên điện thoại ===== */
+let deferred=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e});
+A['pwa-install']=async()=>{if(!deferred)return;deferred.prompt();try{await deferred.userChoice}catch(e){}deferred=null;U.render()};
+function installCard(){
+ if(!window.P180_STANDALONE)return '';
+ if(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)return '';
+ const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+ return `<section class="card stack"><h2>Cài app lên điện thoại</h2>${deferred?'<p class="sm dim">Cài app để có biểu tượng riêng và mở toàn màn hình.</p><div><button class="btn pri" data-act="pwa-install">Cài app</button></div>':ios?'<p class="sm">Trong Safari: bấm nút <b>Chia sẻ</b>, chọn <b>Thêm vào Màn hình chính</b>.</p>':'<p class="sm">Trong menu của trình duyệt, chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.</p>'}</section>`;
+}
+
+/* ===== móc vào Cài đặt và các trang ===== */
+const prevSet=U.afterSettings;
+U.afterSettings=()=>seasonCard()+pinCard()+installCard()+(prevSet?prevSet():'');
+const prevPost=U.post;
+U.post=()=>{
+ if(prevPost)prevPost();
+ const r=route(),v=$('#view');if(!v||!Store.ready||!S.profile)return;
+ ['ms-card','heat-card'].forEach(id=>{const o=$('#'+id);if(o)o.remove()});
+ if(r==='character')v.insertAdjacentHTML('afterbegin',msCard());
+ if(r==='analytics'){v.insertAdjacentHTML('afterbegin',heat());const sc=$('#heat-sc');if(sc)sc.scrollLeft=sc.scrollWidth}
+};
+if(pinCfg())showLock();
+})();
+</script>
+<script>
+(()=>{
+'use strict';
 if(!window.P180_STANDALONE)return;
 const P=window.P180,U=window.UI,SB=window.P180SB;
 const {$,esc,ic,S,list,put,Store,COLLS,lget}=P;
 const {A,FORMS,openModal,closeModal,mhead,field,banner,toast}=U;
 U.blobSrc=SB.src;
+try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 const sess={dismiss:false};
 const localDump=()=>{try{return JSON.parse(lget('p180:v1:local')||'null')}catch(e){return null}};
 const localCount=()=>{const o=localDump();if(!o)return 0;let n=0;COLLS.forEach(c=>{n+=(o[c]||[]).filter(x=>x&&x.id&&!S[c][x.id]).length});return n};
