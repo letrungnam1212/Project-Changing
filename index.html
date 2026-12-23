@@ -97,7 +97,15 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .btn.dng{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line))}
 .btn.sm{padding:5px 10px;min-height:30px;font-size:.8rem;border-radius:8px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
-.chip{display:inline-flex;align-items:center;gap:5px;font-size:.72rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--fg-2);white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:.72rem;line-height:1.35;padding:2px 8px;border-radius:14px;border:1px solid var(--line);color:var(--fg-2);max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+/* Khóa khung: chữ người dùng nhập dài không được kéo giãn trang */
+html,body{overflow-x:clip}
+.view,.card,.q,.q>*{min-width:0;max-width:100%}
+.view{overflow-wrap:anywhere}
+.view table{overflow-wrap:normal}
+.row>*:not(.btn):not(button):not(svg):not(.chip):not(.ico):not(.ao-ic),.sec-h>*:not(.btn):not(button):not(svg),.between>*:not(.btn):not(button):not(svg){min-width:0}
+h1,h2,h3{overflow-wrap:anywhere}
+.num{white-space:nowrap}
 .chip.ok{color:var(--accent);background:var(--accent-soft);border-color:transparent}
 .chip.gold{color:var(--gold);background:var(--gold-soft);border-color:transparent}
 .chip.bad{color:var(--danger);background:var(--danger-soft);border-color:transparent}
