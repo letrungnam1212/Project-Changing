@@ -5298,12 +5298,13 @@ const tabsH=t=>`<div class="tabs" role="tablist">${[['month','Tháng này'],['me
 /* ---------- Tab: Tháng này ---------- */
 function monthTab(){
  const m=mon(),d=calc(m),isCur=m===curM();
+ const rem=d.inc-d.tot,all=list('spend').reduce((a,e)=>a+(e.kind==='in'?e.amt:-e.amt),0);
  const over=CATS.filter(k=>d.env[k.id]>0&&d.spent[k.id]>d.env[k.id]);
  const nav=`<div class="row between"><button class="btn sm" data-act="fin-m" data-d="-1" aria-label="Tháng trước">${'‹'}</button><b>${mLabel(m)}</b><button class="btn sm" data-act="fin-m" data-d="1" aria-label="Tháng sau"${m>=curM()?' disabled':''}>${'›'}</button></div>`;
- const setup=d.base<=0?banner('warn','spark',`Chưa có thu nhập. Bấm <b>+ Thu nhập</b> hoặc đặt thu nhập dự kiến ở tab Phương pháp để chia phong bì.`):'';
+ const setup=d.base<=0?banner('warn','spark',`Chưa có thu nhập. Bấm <b>+ Thu nhập</b> để ghi khoản thu thật, hoặc đặt thu nhập dự kiến ở tab Phương pháp để chia phong bì.`):'';
  const overB=over.length?banner('warn','spark',`Phong bì <b>${over.map(k=>k.vi).join(', ')}</b> đã vượt. Nhớ câu: <b>${over.some(k=>k.id==='want')?'安物買いの銭失い':'足るを知る'}</b>. Giữ đúng phong bì, nhóm nào cạn thì ngừng.`):'';
  const envs=CATS.map(k=>{const e=d.env[k.id],s=d.spent[k.id],pct=e>0?Math.min(100,Math.round(s/e*100)):(s>0?100:0);const col=e>0&&s>e?'var(--danger)':e>0&&s>e*.8?'var(--warn)':k.col;
-  return `<div class="stack s2"><div class="row between"><span><b>${k.vi}</b> <span class="sm dim">${k.jp}</span></span><span class="sm mono num">${fm(s)} / ${fm(e)}</span></div>${bar(pct,col)}</div>`}).join('');
+  const left=e-s;return `<div class="stack s2"><div class="row between"><span><b>${k.vi}</b> <span class="sm dim">${k.jp}</span></span><span class="sm mono num">${fm(s)} / ${fm(e)}</span></div>${bar(pct,col)}<div class="xs" style="color:${left<0?'var(--danger)':'var(--dim)'}">${left<0?'Vượt '+fm(-left):'Còn '+fm(left)}</div></div>`}).join('');
  const rows=d.es.length?d.es.slice(0,60).map(e=>{const k=e.kind==='in'?null:CAT(e.cat);return `<div class="row between" style="gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)"><div class="grow" style="min-width:0"><div>${e.kind==='in'?'Thu nhập':esc(k.vi)}${e.note?` · <span class="dim">${esc(e.note)}</span>`:''}</div><div class="xs mute">${esc(e.date.slice(8,10)+'/'+e.date.slice(5,7))}</div></div><b class="num mono" style="color:${e.kind==='in'?'var(--accent)':'var(--fg)'}">${e.kind==='in'?'+':'−'}${fm(e.amt)}</b><button class="btn ghost sm" data-act="sp-del" data-id="${esc(e.id)}" aria-label="Xóa khoản này">${ic('x')}</button></div>`}).join(''):empty('Chưa có khoản nào','Ghi khoản đầu tiên. Kakeibo bắt đầu từ việc ghi lại.','');
  const rk=S.reviews['fin-'+m]||{};
  const refl=`<div class="card"><div class="stack s2"><h3>Nhìn lại cuối tháng (振り返り)</h3>
@@ -5311,7 +5312,19 @@ function monthTab(){
   <form data-form="fin-ref" class="stack"><input type="hidden" name="m" value="${m}">${field('Mình sẽ cải thiện gì tháng sau?','<textarea name="improve" maxlength="300">'+esc(rk.improve||'')+'</textarea>')}${field('Một việc mình làm tốt','<textarea name="proud" maxlength="200">'+esc(rk.proud||'')+'</textarea>')}<div class="row" style="justify-content:flex-end"><button class="btn pri" type="submit">${rk.improve||rk.proud?'Cập nhật':'Lưu'}</button></div></form></div></div>`;
  return `${nav}${setup}${overB}
  <div class="card"><div class="stack s3">
-  <div class="grid g3"><div><div class="xs mute">Thu nhập</div><b class="num mono">${fm(d.base)}</b></div><div><div class="xs mute">Trả mình trước (${d.c.save}%)</div><b class="num mono">${fm(d.saveT)}</b></div><div><div class="xs mute">${isCur&&d.daily!==null?'Còn dùng mỗi ngày':'Đã chi'}</div><b class="num mono">${isCur&&d.daily!==null?fm(d.daily):fm(d.tot)}</b></div></div>
+  <div class="stack s2">
+   <div class="row between"><span>Tổng thu</span><b class="num mono" style="color:var(--accent)">+${fm(d.inc)}</b></div>
+   <div class="row between"><span>Tổng chi</span><b class="num mono">−${fm(d.tot)}</b></div>
+   <div class="row between" style="border-top:1px solid var(--line);padding-top:8px"><b>Còn lại</b><b class="num mono" style="font-size:1.25rem;color:${rem<0?'var(--danger)':'var(--fg)'}">${rem<0?'−':''}${fm(Math.abs(rem))}</b></div>
+   <p class="xs mute">Còn lại = tổng thu − tổng chi của ${mLabel(m).toLowerCase()}. Số dư cộng dồn mọi tháng: <b class="num">${all<0?'−':''}${fm(Math.abs(all))}</b></p>
+  </div>
+  <div class="sm dim stack s2" style="border-top:1px dashed var(--line);padding-top:10px">
+   <div class="row between"><span>Kế hoạch: thu nhập${d.c.income>0?' dự kiến':''}</span><span class="num mono">${fm(d.base)}</span></div>
+   <div class="row between"><span>Trả mình trước (${d.c.save}%)</span><span class="num mono">${fm(d.saveT)}</span></div>
+   <div class="row between"><span>Được chi theo kế hoạch</span><span class="num mono">${fm(d.pool)}</span></div>
+   <div class="row between"><span>Còn trong kế hoạch</span><span class="num mono" style="color:${d.pool-d.tot<0?'var(--danger)':'inherit'}">${d.pool-d.tot<0?'−':''}${fm(Math.abs(d.pool-d.tot))}</span></div>
+   ${isCur&&d.daily!==null?`<div class="row between"><span>Dùng được mỗi ngày (còn ${d.left} ngày)</span><span class="num mono">${fm(d.daily)}</span></div>`:''}
+  </div>
   <div class="row wrap" style="gap:8px"><button class="btn pri" data-act="sp-new" data-kind="out">${ic('target')} Chi tiêu</button><button class="btn" data-act="sp-new" data-kind="in">+ Thu nhập</button></div>
  </div></div>
  <div class="card"><div class="stack s3"><h3>Bốn phong bì (袋分け)</h3>${envs}</div></div>
