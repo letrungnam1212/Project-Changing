@@ -5242,6 +5242,14 @@ const CATS=[
  {id:'extra',vi:'Ngoài dự kiến',jp:'予定外',ro:'Yoteigai',hint:'Sửa xe, quà mừng, việc đột xuất',col:'var(--warn)',def:10}
 ];
 const CAT=id=>CATS.find(c=>c.id===id)||CATS[0];
+const SUBS={
+ need:['Ăn uống','Nhà ở, điện nước','Đi lại','Học phí, tài liệu','Sức khỏe','Điện thoại, internet','Khác'],
+ want:['Cà phê, trà sữa','Ăn ngoài','Mua sắm','Giải trí, game','Đi chơi','Khác'],
+ culture:['Sách','Khóa học','Thể thao','Sự kiện, triển lãm','Khác'],
+ extra:['Sửa chữa','Quà, hiếu hỉ','Khẩn cấp','Khác']
+};
+const subName=e=>e.sub||'Chưa phân mục';
+const subOpts=(cat,sel)=>(SUBS[cat]||SUBS.need).map(x=>`<option${x===sel?' selected':''}>${esc(x)}</option>`).join('');
 /* Câu nói Nhật: kotowaza và khái niệm quen thuộc. Phần tiếng Việt là diễn giải. */
 const QUOTES=[
  {jp:'継続は力なり',ro:'Keizoku wa chikara nari',vi:'Kiên trì chính là sức mạnh.',when:'Kỷ luật'},
@@ -5277,11 +5285,17 @@ const mAdd=(m,d)=>{const [y,mo]=m.split('-').map(Number);const t=new Date(y,mo-1
 const mLabel=m=>{const [y,mo]=m.split('-');return 'Tháng '+(+mo)+' / '+y};
 const dim=m=>{const [y,mo]=m.split('-').map(Number);return new Date(y,mo,0).getDate()};
 const cfg=()=>{const f=(S.profile&&S.profile.fin)||{};const al={};CATS.forEach(c=>al[c.id]=(f.alloc&&Number.isFinite(+f.alloc[c.id]))?+f.alloc[c.id]:c.def);return{income:+f.income||0,save:Number.isFinite(+f.save)?+f.save:20,alloc:al}};
-const entries=m=>list('spend').filter(e=>e.date&&e.date.slice(0,7)===m).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
+const isIO=e=>e.kind==='in'||e.kind==='out'||!e.kind;
+const isSav=e=>e.kind==='sv'||e.kind==='sw';
+const entriesAll=m=>list('spend').filter(e=>e.date&&e.date.slice(0,7)===m).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0));
+const entries=m=>entriesAll(m).filter(isIO);
+const savEntries=m=>entriesAll(m).filter(isSav);
+const savNet=es=>es.reduce((a,e)=>a+(e.kind==='sv'?e.amt:-e.amt),0);
+const goals=()=>{const g=(S.profile&&S.profile.fin&&S.profile.fin.goals);return Array.isArray(g)?g:[]};
 function calc(m){
  const c=cfg(),es=entries(m);
  const inc=es.filter(e=>e.kind==='in').reduce((a,e)=>a+e.amt,0);
- const out=es.filter(e=>e.kind!=='in');
+ const out=es.filter(e=>e.kind!=='in');/* es chỉ gồm thu/chi, tiết kiệm nằm riêng */
  const spent={};CATS.forEach(k=>spent[k.id]=out.filter(e=>e.cat===k.id).reduce((a,e)=>a+e.amt,0));
  const tot=Object.values(spent).reduce((a,b)=>a+b,0);
  const base=c.income>0?c.income:inc;
@@ -5293,19 +5307,20 @@ function calc(m){
 }
 const quoteToday=()=>{const d=today();let h=0;for(const ch of d)h=(h*31+ch.charCodeAt(0))>>>0;return QUOTES[(h+V.finQ)%QUOTES.length]};
 const quoteCard=(q,extra='')=>`<div class="card" style="border-left:4px solid var(--gold)"><div class="stack s2"><div style="font-size:1.5rem;line-height:1.3;font-weight:700">${esc(q.jp)}</div><div class="sm dim">${esc(q.ro)}</div><div>${esc(q.vi)}</div>${extra}</div></div>`;
-const tabsH=t=>`<div class="tabs" role="tablist">${[['month','Tháng này'],['method','Phương pháp'],['quotes','Lời nói']].map(([id,l])=>`<button role="tab" aria-selected="${t===id}" data-act="tab" data-mod="finance" data-tab="${id}">${l}</button>`).join('')}</div>`;
+const tabsH=t=>`<div class="tabs" role="tablist" style="overflow-x:auto;flex-wrap:nowrap">${[['month','Tháng này'],['saving','Tiết kiệm'],['analysis','Phân tích'],['method','Phương pháp'],['quotes','Lời nói']].map(([id,l])=>`<button role="tab" aria-selected="${t===id}" data-act="tab" data-mod="finance" data-tab="${id}" style="flex:none">${l}</button>`).join('')}</div>`;
 
+const navH=m=>`<div class="row between"><button class="btn sm" data-act="fin-m" data-d="-1" aria-label="Tháng trước">‹</button><b>${mLabel(m)}</b><button class="btn sm" data-act="fin-m" data-d="1" aria-label="Tháng sau"${m>=curM()?' disabled':''}>›</button></div>`;
 /* ---------- Tab: Tháng này ---------- */
 function monthTab(){
  const m=mon(),d=calc(m),isCur=m===curM();
- const rem=d.inc-d.tot,all=list('spend').reduce((a,e)=>a+(e.kind==='in'?e.amt:-e.amt),0);
+ const rem=d.inc-d.tot,all=list('spend').filter(isIO).reduce((a,e)=>a+(e.kind==='in'?e.amt:-e.amt),0);
  const over=CATS.filter(k=>d.env[k.id]>0&&d.spent[k.id]>d.env[k.id]);
- const nav=`<div class="row between"><button class="btn sm" data-act="fin-m" data-d="-1" aria-label="Tháng trước">${'‹'}</button><b>${mLabel(m)}</b><button class="btn sm" data-act="fin-m" data-d="1" aria-label="Tháng sau"${m>=curM()?' disabled':''}>${'›'}</button></div>`;
+ const nav=navH(m);
  const setup=d.base<=0?banner('warn','spark',`Chưa có thu nhập. Bấm <b>+ Thu nhập</b> để ghi khoản thu thật, hoặc đặt thu nhập dự kiến ở tab Phương pháp để chia phong bì.`):'';
  const overB=over.length?banner('warn','spark',`Phong bì <b>${over.map(k=>k.vi).join(', ')}</b> đã vượt. Nhớ câu: <b>${over.some(k=>k.id==='want')?'安物買いの銭失い':'足るを知る'}</b>. Giữ đúng phong bì, nhóm nào cạn thì ngừng.`):'';
  const envs=CATS.map(k=>{const e=d.env[k.id],s=d.spent[k.id],pct=e>0?Math.min(100,Math.round(s/e*100)):(s>0?100:0);const col=e>0&&s>e?'var(--danger)':e>0&&s>e*.8?'var(--warn)':k.col;
   const left=e-s;return `<div class="stack s2"><div class="row between"><span><b>${k.vi}</b> <span class="sm dim">${k.jp}</span></span><span class="sm mono num">${fm(s)} / ${fm(e)}</span></div>${bar(pct,col)}<div class="xs" style="color:${left<0?'var(--danger)':'var(--dim)'}">${left<0?'Vượt '+fm(-left):'Còn '+fm(left)}</div></div>`}).join('');
- const rows=d.es.length?d.es.slice(0,60).map(e=>{const k=e.kind==='in'?null:CAT(e.cat);return `<div class="row between" style="gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)"><div class="grow" style="min-width:0"><div>${e.kind==='in'?'Thu nhập':esc(k.vi)}${e.note?` · <span class="dim">${esc(e.note)}</span>`:''}</div><div class="xs mute">${esc(e.date.slice(8,10)+'/'+e.date.slice(5,7))}</div></div><b class="num mono" style="color:${e.kind==='in'?'var(--accent)':'var(--fg)'}">${e.kind==='in'?'+':'−'}${fm(e.amt)}</b><button class="btn ghost sm" data-act="sp-del" data-id="${esc(e.id)}" aria-label="Xóa khoản này">${ic('x')}</button></div>`}).join(''):empty('Chưa có khoản nào','Ghi khoản đầu tiên. Kakeibo bắt đầu từ việc ghi lại.','');
+ const rows=d.es.length?d.es.slice(0,60).map(e=>{const k=e.kind==='in'?null:CAT(e.cat);return `<div class="row between" style="gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)"><div class="grow" style="min-width:0"><div>${e.kind==='in'?'Thu nhập':esc(k.vi)+(e.sub?' · '+esc(e.sub):'')}${e.note?` · <span class="dim">${esc(e.note)}</span>`:''}</div><div class="xs mute">${esc(e.date.slice(8,10)+'/'+e.date.slice(5,7))}</div></div><b class="num mono" style="color:${e.kind==='in'?'var(--accent)':'var(--fg)'}">${e.kind==='in'?'+':'−'}${fm(e.amt)}</b><button class="btn ghost sm" data-act="sp-del" data-id="${esc(e.id)}" aria-label="Xóa khoản này">${ic('x')}</button></div>`}).join(''):empty('Chưa có khoản nào','Ghi khoản đầu tiên. Kakeibo bắt đầu từ việc ghi lại.','');
  const rk=S.reviews['fin-'+m]||{};
  const refl=`<div class="card"><div class="stack s2"><h3>Nhìn lại cuối tháng (振り返り)</h3>
   <p class="sm dim">Có <b>${fm(d.base)}</b> · muốn để dành <b>${fm(d.saveT)}</b> · đã chi <b>${fm(d.tot)}</b>${d.inc>0?` · để dành được <b>${fm(d.saved)}</b>`:''}</p>
@@ -5330,6 +5345,83 @@ function monthTab(){
  <div class="card"><div class="stack s3"><h3>Bốn phong bì (袋分け)</h3>${envs}</div></div>
  <div class="card"><div class="stack s2"><h3>Các khoản</h3><div>${rows}</div></div></div>
  ${refl}`;
+}
+
+/* ---------- Tab: Tiết kiệm (ghi riêng, không trừ vào Còn lại) ---------- */
+function savingTab(){
+ const m=mon(),c=cfg(),d=calc(m),sv=savEntries(m),net=savNet(sv);
+ const allSv=list('spend').filter(isSav),total=savNet(allSv);
+ const tgt=d.saveT,pct=tgt>0?Math.min(100,Math.max(0,Math.round(net/tgt*100))):0;
+ const gl=goals();
+ const gcards=gl.length?gl.map(g=>{const cur=savNet(allSv.filter(e=>e.goalId===g.id)),p=g.target>0?Math.min(100,Math.max(0,Math.round(cur/g.target*100))):0;
+  return `<div class="stack s2" style="padding:8px 0;border-top:1px solid var(--line)"><div class="row between" style="gap:8px"><b>${esc(g.name)}</b><button class="btn ghost sm" data-act="goal-del" data-id="${esc(g.id)}" aria-label="Xóa mục tiêu">${ic('x')}</button></div>${bar(p,'var(--accent)')}<div class="xs dim num">${fm(cur)} / ${fm(g.target)} · ${p}%</div></div>`}).join(''):'<p class="sm dim">Chưa có mục tiêu. Tạo một mục tiêu như "Quỹ khẩn cấp" hoặc "Mua laptop" để thấy mình đi được bao xa.</p>';
+ const gname=id=>{const g=gl.find(x=>x.id===id);return g?g.name:'Chung'};
+ const rows=sv.length?sv.map(e=>`<div class="row between" style="gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)"><div class="grow" style="min-width:0"><div>${e.kind==='sv'?'Gửi':'Rút'} · ${esc(gname(e.goalId))}${e.note?` · <span class="dim">${esc(e.note)}</span>`:''}</div><div class="xs mute">${esc(e.date.slice(8,10)+'/'+e.date.slice(5,7))}</div></div><b class="num mono" style="color:${e.kind==='sv'?'var(--accent)':'var(--fg)'}">${e.kind==='sv'?'+':'−'}${fm(e.amt)}</b><button class="btn ghost sm" data-act="sp-del" data-id="${esc(e.id)}" aria-label="Xóa khoản này">${ic('x')}</button></div>`).join(''):empty('Chưa gửi khoản nào','Ghi khoản đã để dành. Khoản này nằm riêng, không bị trừ vào thu nhập.','');
+ return `${navH(m)}
+ <div class="card"><div class="stack s3">
+  <div class="stack s2">
+   <div class="row between"><span>Đã để dành ${mLabel(m).toLowerCase()}</span><b class="num mono" style="color:var(--accent)">${net<0?'−':''}${fm(Math.abs(net))}</b></div>
+   ${tgt>0?`${bar(pct,'var(--accent)')}<div class="xs dim num">Mục tiêu trả mình trước: ${fm(tgt)} · ${pct}%</div>`:'<div class="xs dim">Đặt thu nhập dự kiến ở tab Phương pháp để có mục tiêu theo %.</div>'}
+   <div class="row between" style="border-top:1px solid var(--line);padding-top:8px"><b>Tổng đã tiết kiệm</b><b class="num mono" style="font-size:1.25rem">${total<0?'−':''}${fm(Math.abs(total))}</b></div>
+  </div>
+  <p class="xs mute">Tiết kiệm được ghi riêng. Gửi hay rút đều không làm đổi Tổng thu, Tổng chi hay Còn lại ở tab Tháng này.</p>
+  <div class="row wrap" style="gap:8px"><button class="btn pri" data-act="sv-new" data-kind="sv">+ Gửi tiết kiệm</button><button class="btn" data-act="sv-new" data-kind="sw">Rút ra</button></div>
+ </div></div>
+ <div class="card"><div class="stack s2"><div class="row between"><h3>Mục tiêu tiết kiệm</h3><button class="btn sm" data-act="goal-new">+ Mục tiêu</button></div>${gcards}</div></div>
+ <div class="card"><div class="stack s2"><h3>Các khoản tiết kiệm</h3><div>${rows}</div></div></div>`;
+}
+
+/* ---------- Tab: Phân tích ---------- */
+const pc=(a,b)=>b>0?Math.round(a/b*100)+'%':'–';
+function monthStats(m){const d=calc(m),sv=savNet(savEntries(m));return{m,inc:d.inc,out:d.tot,sv,left:d.inc-d.tot,n:d.es.length+savEntries(m).length}}
+function analysisTab(){
+ const m=mon(),d=calc(m),c=d.c;
+ const all=entriesAll(m);
+ const trows=all.length?all.map(e=>{const kind=e.kind==='in'?'Thu':e.kind==='sv'?'Gửi TK':e.kind==='sw'?'Rút TK':'Chi';
+  const grp=e.kind==='out'||!e.kind?CAT(e.cat).vi:'';const sub=(e.kind==='out'||!e.kind)?subName(e):(isSav(e)?(goals().find(g=>g.id===e.goalId)||{name:'Chung'}).name:'');
+  const sign=e.kind==='in'||e.kind==='sv'?'+':'−';
+  return `<tr><td>${esc(e.date.slice(8,10)+'/'+e.date.slice(5,7))}</td><td>${kind}</td><td>${esc(grp)}</td><td>${esc(sub)}</td><td>${esc(e.note||'')}</td><td class="num mono" style="text-align:right;white-space:nowrap">${sign}${fm(e.amt)}</td></tr>`}).join('')
+  :'<tr><td colspan="6" class="dim">Chưa có khoản nào trong tháng này.</td></tr>';
+ const out=d.es.filter(e=>e.kind!=='in');
+ const cat=CATS.map(k=>{const s=d.spent[k.id],pl=d.c.alloc[k.id]/(CATS.reduce((a,x)=>a+d.c.alloc[x.id],0)||100)*100;return `<tr><td>${k.vi}</td><td class="num mono" style="text-align:right">${fm(s)}</td><td style="text-align:right">${pc(s,d.tot)}</td><td style="text-align:right">${Math.round(pl)}%</td></tr>`}).join('');
+ const sm={};out.forEach(e=>{const k=(CAT(e.cat).vi)+' · '+subName(e);sm[k]=(sm[k]||0)+e.amt});
+ const subs=Object.entries(sm).sort((a,b)=>b[1]-a[1]).slice(0,8);
+ const srows=subs.length?subs.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num mono" style="text-align:right">${fm(v)}</td><td style="text-align:right">${pc(v,d.tot)}</td></tr>`).join(''):'<tr><td colspan="3" class="dim">Chưa có chi tiêu.</td></tr>';
+ const ms=[];for(let i=5;i>=0;i--)ms.push(monthStats(mAdd(curM(),-i)));
+ const hrows=ms.map(x=>`<tr><td>${x.m.slice(5)}/${x.m.slice(2,4)}</td><td class="num mono" style="text-align:right">${fm(x.inc)}</td><td class="num mono" style="text-align:right">${fm(x.out)}</td><td class="num mono" style="text-align:right">${fm(x.sv)}</td><td style="text-align:right">${pc(x.sv,x.inc)}</td><td style="text-align:right">${pc(x.out,x.inc)}</td></tr>`).join('');
+ /* thống kê ngày */
+ const byDay={};out.forEach(e=>byDay[e.date]=(byDay[e.date]||0)+e.amt);
+ const days=Object.entries(byDay),top=days.sort((a,b)=>b[1]-a[1])[0];
+ const dn=m===curM()?+today().slice(8,10):dim(m);
+ const avg=dn>0&&d.tot>0?d.tot/dn:0;
+ /* nhận xét từ số liệu thật */
+ const rm=[];
+ if(d.tot>0){
+  const wantP=d.tot?d.spent.want/d.tot*100:0,planW=c.alloc.want/(CATS.reduce((a,x)=>a+c.alloc[x.id],0)||100)*100;
+  if(wantP>planW+10)rm.push(`Nhóm Muốn chiếm ${Math.round(wantP)}% chi tiêu, cao hơn kế hoạch ${Math.round(planW)}%.`);
+  if(subs[0])rm.push(`Khoản chi lớn nhất là ${subs[0][0]} (${pc(subs[0][1],d.tot)} tổng chi).`);
+  if(d.pool>0&&d.tot>d.pool)rm.push(`Tổng chi vượt mức được chi theo kế hoạch ${fm(d.tot-d.pool)}.`);
+  const unc=out.filter(e=>!e.sub).length;if(unc>0)rm.push(`${unc} khoản chưa phân mục. Phân mục khi ghi sẽ giúp bảng này chính xác hơn.`);
+ }
+ const net=savNet(savEntries(m));
+ if(d.inc>0){const r=net/d.inc*100;if(c.save>0&&r<c.save)rm.push(`Tỉ lệ tiết kiệm ${Math.round(r)}%, thấp hơn mục tiêu ${c.save}%.`);else if(c.save>0)rm.push(`Tỉ lệ tiết kiệm ${Math.round(r)}%, đạt mục tiêu ${c.save}%.`)}
+ const rmH=rm.length?`<ul class="stack s2" style="padding-left:18px">${rm.map(x=>`<li class="sm">${esc(x)}</li>`).join('')}</ul>`:'<p class="sm dim">Chưa đủ dữ liệu để nhận xét. Ghi thêm vài khoản.</p>';
+ const th='style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap"';
+ const tbl=(head,body)=>`<div style="overflow-x:auto;max-width:100%"><table style="width:100%;border-collapse:collapse;font-size:.85rem"><thead><tr>${head.map(h=>`<th ${th}>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+ return `${navH(m)}
+ <div class="card"><div class="stack s2"><h3>Nhận xét từ số liệu</h3>${rmH}</div></div>
+ <div class="card"><div class="stack s2"><h3>Tổng hợp tháng</h3>
+  <div class="row between"><span>Thu</span><b class="num mono">${fm(d.inc)}</b></div>
+  <div class="row between"><span>Chi</span><b class="num mono">${fm(d.tot)}</b></div>
+  <div class="row between"><span>Còn lại</span><b class="num mono">${d.inc-d.tot<0?'−':''}${fm(Math.abs(d.inc-d.tot))}</b></div>
+  <div class="row between"><span>Tiết kiệm (riêng)</span><b class="num mono">${net<0?'−':''}${fm(Math.abs(net))}</b></div>
+  <div class="row between"><span>Chi trung bình mỗi ngày</span><b class="num mono">${fm(avg)}</b></div>
+  <div class="row between"><span>Ngày chi nhiều nhất</span><b class="num mono">${top?esc(top[0].slice(8,10)+'/'+top[0].slice(5,7))+' · '+fm(top[1]):'–'}</b></div>
+ </div></div>
+ <div class="card"><div class="stack s2"><h3>Chi theo nhóm</h3>${tbl(['Nhóm','Đã chi','Tỉ trọng','Kế hoạch'],cat)}</div></div>
+ <div class="card"><div class="stack s2"><h3>Mục chi nhiều nhất</h3>${tbl(['Mục','Đã chi','Tỉ trọng'],srows)}</div></div>
+ <div class="card"><div class="stack s2"><h3>6 tháng gần nhất</h3>${tbl(['Tháng','Thu','Chi','Tiết kiệm','TK/Thu','Chi/Thu'],hrows)}</div></div>
+ <div class="card"><div class="stack s2"><div class="row between"><h3>Bảng chi tiết</h3><button class="btn sm" data-act="fin-csv">Tải CSV</button></div>${tbl(['Ngày','Loại','Nhóm','Mục','Ghi chú','Số tiền'],trows)}</div></div>`;
 }
 
 /* ---------- Tab: Phương pháp ---------- */
@@ -5358,7 +5450,7 @@ function vFinance(){
  const t=V.tab.finance;
  const q=quoteToday();
  const top=quoteCard(q,`<div class="row" style="justify-content:flex-end"><button class="btn ghost sm" data-act="fin-q">Câu khác</button></div>`);
- return `<div class="stack s3">${top}${tabsH(t)}${t==='method'?methodTab():t==='quotes'?quotesTab():monthTab()}</div>`;
+ return `<div class="stack s3">${top}${tabsH(t)}${t==='method'?methodTab():t==='quotes'?quotesTab():t==='saving'?savingTab():t==='analysis'?analysisTab():monthTab()}</div>`;
 }
 U.views.finance=vFinance;
 
@@ -5370,9 +5462,28 @@ Object.assign(A,{
  'fin-w':el=>{V.finW=el.dataset.w;U.render()},
  'sp-new':el=>{const out=el.dataset.kind!=='in';openModal(`${mhead(out?'Ghi chi tiêu':'Ghi thu nhập')}<form data-form="spend" class="stack"><input type="hidden" name="kind" value="${out?'out':'in'}">
   ${field('Số tiền (₫)','<input name="amt" inputmode="numeric" required autocomplete="off" placeholder="vd: 45000 hoặc 45k">','Gõ 45k = 45.000, 2tr = 2.000.000')}
-  ${out?field('Nhóm',`<select name="cat">${CATS.map(k=>`<option value="${k.id}">${k.vi} (${k.jp})</option>`).join('')}</select>`,'Phân vân giữa Cần thiết và Muốn thì chọn Muốn.'):''}
+  ${out?field('Nhóm',`<select name="cat">${CATS.map(k=>`<option value="${k.id}">${k.vi} (${k.jp})</option>`).join('')}</select>`,'Phân vân giữa Cần thiết và Muốn thì chọn Muốn.')+field('Mục',`<select name="sub">${subOpts('need')}</select>`):''}
   ${field('Ngày','<input type="date" name="date" max="'+today()+'" value="'+today()+'">')}
   ${field('Ghi chú','<input name="note" maxlength="60" autocomplete="off">')}${mfoot('Lưu')}</form>`)},
+ 'sv-new':el=>{const w=el.dataset.kind==='sw';const gl=goals();openModal(`${mhead(w?'Rút tiết kiệm':'Gửi tiết kiệm')}<form data-form="spend" class="stack"><input type="hidden" name="kind" value="${w?'sw':'sv'}">
+  ${field('Số tiền (₫)','<input name="amt" inputmode="numeric" required autocomplete="off" placeholder="vd: 200k hoặc 1tr">','Khoản này không trừ vào thu nhập.')}
+  ${field('Mục tiêu',`<select name="goalId"><option value="">Chung</option>${gl.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select>`)}
+  ${field('Ngày','<input type="date" name="date" max="'+today()+'" value="'+today()+'">')}
+  ${field('Ghi chú','<input name="note" maxlength="60" autocomplete="off">')}${mfoot('Lưu')}</form>`)},
+ 'goal-new':()=>openModal(`${mhead('Mục tiêu tiết kiệm')}<form data-form="fin-goal" class="stack">${field('Tên mục tiêu','<input name="name" required maxlength="40" autocomplete="off" placeholder="vd: Quỹ khẩn cấp">')}${field('Số tiền cần đạt (₫)','<input name="target" inputmode="numeric" required autocomplete="off" placeholder="vd: 10tr">')}${mfoot('Tạo')}</form>`),
+ 'goal-del':el=>{const f=(S.profile&&S.profile.fin)||{};const gl=goals();const g=gl.find(x=>x.id===el.dataset.id);if(!g)return;saveProfile({fin:Object.assign({},f,{goals:gl.filter(x=>x.id!==g.id)})});toast('Đã xóa mục tiêu. Các khoản đã gửi vẫn được giữ.',()=>{saveProfile({fin:Object.assign({},f,{goals:gl})});U.render()});U.render()},
+ 'fin-csv':async()=>{
+  const m=mon(),es=entriesAll(m);const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const gn=id=>(goals().find(g=>g.id===id)||{name:'Chung'}).name;
+  const rows=[['Ngày','Loại','Nhóm','Mục','Ghi chú','Số tiền']].concat(es.map(e=>[e.date,{in:'Thu',out:'Chi',sv:'Gửi tiết kiệm',sw:'Rút tiết kiệm'}[e.kind||'out'],(e.kind==='out'||!e.kind)?CAT(e.cat).vi:'',(e.kind==='out'||!e.kind)?subName(e):isSav(e)?gn(e.goalId):'',e.note||'',(e.kind==='in'||e.kind==='sv'?1:-1)*e.amt]));
+  const text='\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n');
+  const blob=new Blob([text],{type:'text/csv'}),fn='chi-tieu-'+m+'.csv';
+  try{const dl=window.claude&&claude.use?await claude.use('downloads'):null;if(!dl)throw new Error('none');await dl.save({filename:fn,data:blob});toast('Đã tải bảng CSV')}
+  catch(e){
+   try{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;a.style.display='none';document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(u)},4000);toast('Đã tải bảng CSV')}
+   catch(e2){toast('Không tải được. Thử lại sau.')}
+  }
+ },
  'sp-del':el=>{const o=S.spend[el.dataset.id];if(!o)return;del('spend',o.id);touch();toast('Đã xóa khoản này',()=>{put('spend',o);touch();U.render()});U.render()}
 });
 Object.assign(FORMS,{
@@ -5380,25 +5491,38 @@ Object.assign(FORMS,{
   const g=n=>f.elements[n]?f.elements[n].value.trim():'';
   const amt=parseAmt(g('amt'));if(!amt){toast('Số tiền chưa đúng. Ví dụ: 45000, 45k, 2tr');return}
   const date=g('date')||today();if(date>today()){toast('Không ghi cho ngày chưa tới');return}
-  const kind=g('kind')==='in'?'in':'out';const cat=CATS.some(k=>k.id===g('cat'))?g('cat'):'need';
-  put('spend',{id:uid(),kind,amt,cat:kind==='in'?null:cat,date,note:g('note').slice(0,60),ts:Date.now()});
+  const kind=['in','sv','sw'].includes(g('kind'))?g('kind'):'out';const cat=CATS.some(k=>k.id===g('cat'))?g('cat'):'need';
+  const sub=kind==='out'&&(SUBS[cat]||[]).includes(g('sub'))?g('sub'):'';
+  const goalId=isSav({kind})&&goals().some(x=>x.id===g('goalId'))?g('goalId'):'';
+  const o={id:uid(),kind,amt,cat:kind==='out'?cat:null,date,note:g('note').slice(0,60),ts:Date.now()};
+  if(sub)o.sub=sub;if(goalId)o.goalId=goalId;
+  put('spend',o);
   touch();closeModal();V.finM=date.slice(0,7);
   const d=calc(date.slice(0,7));
   if(kind==='out'&&d.env[cat]>0&&d.spent[cat]>d.env[cat])toast('Phong bì '+CAT(cat).vi+' đã vượt. '+(cat==='want'?'安物買いの銭失い':'足るを知る'));
-  else toast(kind==='in'?'Đã ghi thu nhập':'Đã ghi chi tiêu');
+  else toast(kind==='in'?'Đã ghi thu nhập':kind==='sv'?'Đã gửi tiết kiệm':kind==='sw'?'Đã rút tiết kiệm':'Đã ghi chi tiêu');
   U.render();
  },
  'fin-set':f=>{
   const raw=f.elements.income.value.trim();const inc=raw===''?0:parseAmt(raw);if(inc===null){toast('Thu nhập chưa đúng. Ví dụ: 3tr, 500k');return}
   const save=clamp(Math.round(+f.elements.save.value||0),0,90);
   const alloc={};CATS.forEach(k=>alloc[k.id]=clamp(Math.round(+f.elements['a_'+k.id].value||0),0,100));
-  saveProfile({fin:{income:inc,save,alloc}});toast('Đã lưu thiết lập');U.render();
+  saveProfile({fin:Object.assign({},(S.profile&&S.profile.fin)||{},{income:inc,save,alloc})});toast('Đã lưu thiết lập');U.render();
+ },
+ 'fin-goal':f=>{
+  const name=f.elements.name.value.trim().slice(0,40),target=parseAmt(f.elements.target.value);
+  if(!name){toast('Nhập tên mục tiêu');return}if(!target){toast('Số tiền chưa đúng. Ví dụ: 10tr');return}
+  const fin=(S.profile&&S.profile.fin)||{};saveProfile({fin:Object.assign({},fin,{goals:goals().concat([{id:uid(),name,target}])})});
+  closeModal();toast('Đã tạo mục tiêu');U.render();
  },
  'fin-ref':f=>{
   const m=f.elements.m.value;put('reviews',{id:'fin-'+m,kind:'fin',month:m,improve:f.elements.improve.value.trim().slice(0,300),proud:f.elements.proud.value.trim().slice(0,200),ts:Date.now()});
   touch();toast('Đã lưu nhìn lại tháng');U.render();
  }
 });
+
+/* Đổi Nhóm thì danh sách Mục đổi theo */
+document.addEventListener('change',e=>{const t=e.target;if(!t||t.name!=='cat')return;const f=t.form;if(!f||f.dataset.form!=='spend'||!f.elements.sub)return;f.elements.sub.innerHTML=subOpts(t.value)});
 
 /* ---------- Thẻ câu nói ở Tổng quan ---------- */
 const prev=U.afterOverview;
