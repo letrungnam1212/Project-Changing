@@ -1246,7 +1246,7 @@ const BOSS_ATTR=['discipline','social','social','social','craft','resilience'];
 function goalCard(g){
  const ms=g.milestones||[];const dn=ms.filter(m=>m.done).length;const pct=ms.length?Math.round(dn/ms.length*100):0;
  const late=g.deadline&&!g.claimed&&g.deadline<today();
- return `<div class="card stack"><div class="row between wrap"><div class="grow stack s2"><div class="row wrap" style="gap:6px">${g.type==='boss'?'<span class="chip gold">Boss mission</span>':''}${g.phase?`<span class="chip">Giai đoạn ${g.phase}</span>`:''}${chipAttr(g.attr)}${g.deadline?`<span class="chip ${late?'bad':''}">Hạn ${dShort(g.deadline)}</span>`:''}${g.claimed?'<span class="chip ok">Đã hoàn thành</span>':''}</div><h3 style="overflow-wrap:anywhere">${esc(g.title)}</h3>${g.why?`<p class="sm dim">${esc(g.why)}</p>`:''}</div><div class="num" style="font-size:1.4rem;font-weight:700;color:var(--gold)">${g.xp} XP</div></div>
+ return `<div class="card stack"><div class="row between wrap"><div class="grow stack s2"><div class="row wrap" style="gap:6px">${g.type==='boss'?'<span class="chip gold">Boss mission</span>':''}${g.phase?`<span class="chip">Giai đoạn ${g.phase}</span>`:''}${chipAttr(g.attr)}${g.deadline?`<span class="chip ${late?'bad':''}">Hạn ${dShort(g.deadline)}${g.claimed?'':late?' · quá hạn':' · còn '+Math.round((new Date(g.deadline)-new Date(today()))/864e5)+' ngày'}</span>`:''}${g.claimed?'<span class="chip ok">Đã hoàn thành</span>':''}</div><h3 style="overflow-wrap:anywhere">${esc(g.title)}</h3>${g.why?`<p class="sm dim">${esc(g.why)}</p>`:''}</div><div class="num" style="font-size:1.4rem;font-weight:700;color:var(--gold)">${g.xp} XP</div></div>
  ${ms.length?`${bar(pct)}<div class="xs mute">${dn}/${ms.length} mốc đã có minh chứng</div><div>${ms.map(m=>`<div class="ms"><input type="checkbox" data-act="ms" data-g="${g.id}" data-m="${m.id}" ${m.done?'checked':''} ${g.claimed?'disabled':''} aria-label="${esc(m.title)}"><div class="grow stack s2"><span style="overflow-wrap:anywhere">${esc(m.title)}</span>${m.done&&m.evidence?`<span class="sm dim">Minh chứng: ${esc(m.evidence)}</span>`:''}${m.done?TH(m.photos):''}</div></div>`).join('')}</div>`:'<p class="sm dim">Chưa có mốc. Thêm mốc để đo tiến độ thực.</p>'}
  <div class="row wrap">${!g.claimed&&ms.length&&dn===ms.length?`<button class="btn gold" data-act="goal-claim" data-id="${g.id}">Nhận ${g.xp} XP</button>`:''}${g.type!=='boss'?`<button class="btn sm" data-act="goal-edit" data-id="${g.id}">${ic('edit')}Sửa</button>`:''}<button class="btn sm ghost dng" data-act="goal-del" data-id="${g.id}">Xóa</button></div></div>`;
 }
@@ -1271,14 +1271,25 @@ function vGoals(){
   ${state!=='next'&&n>=1?`<p class="sm dim">Số liệu giai đoạn này: ${pm.days} ngày có hoạt động, ${pm.j} bài nhật ký, ${fmt(pm.xp)} XP.</p>`:''}</div>
   <div class="row wrap"><button class="btn sm" data-act="phase-review" data-p="${ph.n}" data-kind="start">${rs?'Xem đánh giá đầu kỳ':'Đánh giá đầu kỳ'}</button><button class="btn sm" data-act="phase-review" data-p="${ph.n}" data-kind="end">${re?'Xem đánh giá cuối kỳ':'Đánh giá cuối kỳ'}</button>${rs&&re?`<span class="chip ok">So sánh: ${AKEYS.map(k=>`${ATTRS[k].n} ${sgn(re.ratings[k]-rs.ratings[k])}`).join(' · ')}</span>`:''}</div></section>`}).join('')}</div>`;
 }
+function splitSteps(text,keep){
+ return String(text||'').split('\n').flatMap(l=>{const t=l.trim();
+  return keep&&keep.has(t)?[t]:t.split(/;|\t| {2,}/)}).map(x=>x.replace(/^\s*(?:[-*•+]\s+|\d{1,2}[.)]\s+)/,'').trim()).filter(Boolean);
+}
+document.addEventListener('input',e=>{const t=e.target;if(!t||t.name!=='ms'||!t.form||t.form.dataset.form!=='goal')return;
+ const g=S.goals[t.form.elements.id.value],a=splitSteps(t.value,new Set((g&&g.milestones||[]).map(m=>m.title)));
+ const box=t.form.querySelector('[data-steps]');box.textContent=a.length?a.length+' bước:\n'+a.map((x,i)=>(i+1)+'. '+x).join('\n'):''});
 function goalForm(g){
  g=g||{};
  return openModal(`${mhead(g.id?'Sửa mục tiêu':'Mục tiêu mới')}<form data-form="goal" class="stack"><input type="hidden" name="id" value="${esc(g.id||'')}">
- ${field('Mục tiêu','<input type="text" name="title" required maxlength="120" value="'+esc(g.title||'')+'" placeholder="Ví dụ: Hoàn thành bản demo Ecogrowth V2">')}
+ ${field('Bạn muốn hoàn thành điều gì?','<input type="text" name="title" required maxlength="120" value="'+esc(g.title||'')+'" placeholder="Ví dụ: Đọc xong 3 cuốn sách, chạy được 5 km">')}
+  ${field('Phải xong trước ngày','<input type="date" name="deadline" value="'+esc(g.deadline||'')+'">')}
+  ${field('Lộ trình của bạn','<textarea name="ms" style="min-height:130px" placeholder="Chọn sách&#10;Đọc 20 trang mỗi ngày; Ghi chú lại ý hay">'+esc((g.milestones||[]).map(m=>m.title).join('\n'))+'</textarea>','Mỗi ý một dòng, hoặc ngăn bằng dấu ; hay 2 dấu cách.')}
+  <div data-steps class="sm dim" style="white-space:pre-line;overflow-wrap:anywhere" aria-live="polite"></div>
+  <details><summary class="sm dim">Tùy chọn thêm</summary><div class="stack" style="margin-top:12px">
  ${field('Vì sao quan trọng (tùy chọn)','<textarea name="why" maxlength="400" style="min-height:64px">'+esc(g.why||'')+'</textarea>')}
- <div class="fgrid">${field('Thuộc tính',`<select name="attr">${opts(AKEYS.map(k=>[k,ATTRS[k].n]),g.attr||'craft')}</select>`)}${field('Phần thưởng khi hoàn thành',`<select name="difficulty">${opts(Object.entries(DIFF).map(([k,v])=>[k,`${v.n} (${v.xp} XP)`]),g.difficulty||'hard')}</select>`)}${field('Hạn','<input type="date" name="deadline" value="'+esc(g.deadline||'')+'">')}${field('Giai đoạn',`<select name="phase">${opts([['','Không gắn'],...[1,2,3,4,5,6].map(n=>[n,'Giai đoạn '+n])],g.phase||'')}</select>`)}</div>
- ${field('Các mốc (mỗi dòng một mốc)','<textarea name="ms" style="min-height:110px" placeholder="Hoàn thành thiết kế mạch&#10;Chạy thử cảm biến&#10;Viết báo cáo">'+esc((g.milestones||[]).map(m=>m.title).join('\n'))+'</textarea>','Mỗi mốc khi đánh dấu xong phải có minh chứng ngắn.')}
- <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-act="close">Hủy</button><button class="btn pri" type="submit">Lưu</button></div></form>`,'wide');
+ <div class="fgrid">${field('Thuộc tính',`<select name="attr">${opts(AKEYS.map(k=>[k,ATTRS[k].n]),g.attr||'craft')}</select>`)}${field('Phần thưởng khi hoàn thành',`<select name="difficulty">${opts(Object.entries(DIFF).map(([k,v])=>[k,`${v.n} (${v.xp} XP)`]),g.difficulty||'hard')}</select>`)}${field('Giai đoạn',`<select name="phase">${opts([['','Không gắn'],...[1,2,3,4,5,6].map(n=>[n,'Giai đoạn '+n])],g.phase||'')}</select>`)}</div>
+  </div></details>
+  <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-act="close">Hủy</button><button class="btn pri" type="submit">Lưu</button></div></form>`,'wide');
 }
 
 /* ---------- Nhật ký ---------- */
@@ -1499,7 +1510,7 @@ const FORMS={
  adjust:f=>{const a=Math.round(+val(f,'amount'));const r=val(f,'reason').trim();if(!a||r.length<10){toast('Cần số XP khác 0 và lý do ít nhất 10 ký tự');return}applyAdjust({amount:clamp(a,-50,50),attr:val(f,'attr'),reason:r});closeModal()},
  goal:f=>{
   const id=val(f,'id'),title=val(f,'title').trim();if(!title)return;const df=val(f,'difficulty');
-  const old=id?S.goals[id]:null;const lines=val(f,'ms').split('\n').map(x=>x.trim()).filter(Boolean);
+  const old=id?S.goals[id]:null;const lines=[...new Set(splitSteps(val(f,'ms'),new Set((old?.milestones||[]).map(m=>m.title))))];
   const ms=lines.map(t=>{const o=(old?.milestones||[]).find(m=>m.title===t);return o||{id:uid(),title:t,done:false,evidence:''}});
   const g={...(old||{}),id:id||uid(),type:'goal',title,why:val(f,'why').trim(),attr:val(f,'attr'),difficulty:df,xp:DIFF[df].xp,deadline:val(f,'deadline')||'',phase:val(f,'phase')?+val(f,'phase'):0,milestones:ms,createdAt:old?.createdAt||Date.now()};
   put('goals',g);touch();closeModal();render();
@@ -5360,7 +5371,7 @@ function savingTab(){
   else if(t==='income'){cur=d.inc;p=g.target>0?Math.min(100,Math.round(cur/g.target*100)):0;line=`Đã thu ${fm(cur)} / ${fm(g.target)} tháng này`}
   else{cur=savNet(allSv.filter(e=>e.goalId===g.id));p=g.target>0?Math.min(100,Math.max(0,Math.round(cur/g.target*100))):0;line=`${fm(cur)} / ${fm(g.target)} · ${p}%`;
    if(g.due){const dl=Math.ceil((new Date(g.due+'T00:00:00')-new Date(today()+'T00:00:00'))/864e5);const need=Math.max(0,g.target-cur);line+=dl<0?' · quá hạn':need===0?' · đã đủ':` · còn ${dl} ngày, cần góp ~${fm(need/Math.max(1,Math.ceil(dl/30)))}/tháng`}}
-  return `<div class="stack s2" style="padding:8px 0;border-top:1px solid var(--line)"><div class="row between" style="gap:8px"><span><b>${esc(g.name)}</b> <span class="chip">${GT[t]||GT.save}</span></span><button class="btn ghost sm" data-act="goal-del" data-id="${esc(g.id)}" aria-label="Xóa mục tiêu">${ic('x')}</button></div>${bar(p,col)}<div class="xs dim">${esc(line)}</div></div>`}).join(''):'<p class="sm dim">Chưa có mục tiêu. Có thể tạo: tiết kiệm, mua món đồ, trả nợ, đầu tư, giới hạn chi một nhóm, hoặc mục tiêu thu nhập tháng.</p>';
+  return `<div class="stack s2" style="padding:8px 0;border-top:1px solid var(--line)"><div class="row between" style="gap:8px"><span><b>${esc(g.name)}</b> <span class="chip">${GT[t]||GT.save}</span></span><button class="btn ghost sm" data-act="fin-goal-del" data-id="${esc(g.id)}" aria-label="Xóa mục tiêu">${ic('x')}</button></div>${bar(p,col)}<div class="xs dim">${esc(line)}</div></div>`}).join(''):'<p class="sm dim">Chưa có mục tiêu. Có thể tạo: tiết kiệm, mua món đồ, trả nợ, đầu tư, giới hạn chi một nhóm, hoặc mục tiêu thu nhập tháng.</p>';
  const gname=id=>{const g=gl.find(x=>x.id===id);return g?g.name:'Chung'};
  const rows=sv.length?sv.map(e=>`<div class="row between" style="gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)"><div class="grow" style="min-width:0"><div>${e.kind==='sv'?'Gửi':'Rút'} · ${esc(gname(e.goalId))}${e.note?` · <span class="dim">${esc(e.note)}</span>`:''}</div><div class="xs mute">${esc(e.date.slice(8,10)+'/'+e.date.slice(5,7))}</div></div><b class="num mono" style="color:${e.kind==='sv'?'var(--accent)':'var(--fg)'}">${e.kind==='sv'?'+':'−'}${fm(e.amt)}</b><button class="btn ghost sm" data-act="sp-del" data-id="${esc(e.id)}" aria-label="Xóa khoản này">${ic('x')}</button></div>`).join(''):empty('Chưa gửi khoản nào','Ghi khoản đã để dành. Khoản này nằm riêng, không bị trừ vào thu nhập.','');
  return `${navH(m)}
@@ -5373,7 +5384,7 @@ function savingTab(){
   <p class="xs mute">Tiết kiệm được ghi riêng. Gửi hay rút đều không làm đổi Tổng thu, Tổng chi hay Còn lại ở tab Tháng này.</p>
   <div class="row wrap" style="gap:8px"><button class="btn pri" data-act="sv-new" data-kind="sv">+ Gửi tiết kiệm</button><button class="btn" data-act="sv-new" data-kind="sw">Rút ra</button></div>
  </div></div>
- <div class="card"><div class="stack s2"><div class="row between"><h3>Mục tiêu tài chính</h3><button class="btn sm" data-act="goal-new">+ Mục tiêu</button></div>${gcards}</div></div>
+ <div class="card"><div class="stack s2"><div class="row between"><h3>Mục tiêu tài chính</h3><button class="btn sm" data-act="fin-goal-new">+ Mục tiêu</button></div>${gcards}</div></div>
  <div class="card"><div class="stack s2"><h3>Các khoản tiết kiệm</h3><div>${rows}</div></div></div>`;
 }
 
@@ -5476,8 +5487,8 @@ Object.assign(A,{
   ${field('Mục tiêu',`<select name="goalId"><option value="">Chung</option>${gl.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select>`)}
   ${field('Ngày','<input type="date" name="date" max="'+today()+'" value="'+today()+'">')}
   ${field('Ghi chú','<input name="note" maxlength="60" autocomplete="off">')}${mfoot('Lưu')}</form>`)},
- 'goal-new':()=>openModal(`${mhead('Mục tiêu tài chính')}<form data-form="fin-goal" class="stack">${field('Loại mục tiêu',`<select name="type">${Object.entries(GT).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`,'Tiết kiệm, mua đồ, trả nợ, đầu tư: góp dần bằng nút Gửi. Giới hạn chi và Thu nhập tháng: app tự tính từ các khoản đã ghi.')}${field('Tên mục tiêu','<input name="name" required maxlength="40" autocomplete="off" placeholder="vd: Quỹ khẩn cấp, Laptop, Giới hạn trà sữa">')}${field('Số tiền (₫)','<input name="target" inputmode="numeric" required autocomplete="off" placeholder="vd: 10tr">','Với Giới hạn chi và Thu nhập tháng, đây là số tiền mỗi tháng.')}<div data-gcat hidden>${field('Nhóm chi bị giới hạn',`<select name="cat">${CATS.map(k=>`<option value="${k.id}">${k.vi}</option>`).join('')}</select>`)}</div><div data-gdue>${field('Hạn hoàn thành (không bắt buộc)','<input type="date" name="due" min="'+today()+'">')}</div>${mfoot('Tạo')}</form>`),
- 'goal-del':el=>{const f=(S.profile&&S.profile.fin)||{};const gl=goals();const g=gl.find(x=>x.id===el.dataset.id);if(!g)return;saveProfile({fin:Object.assign({},f,{goals:gl.filter(x=>x.id!==g.id)})});toast('Đã xóa mục tiêu. Các khoản đã gửi vẫn được giữ.',()=>{saveProfile({fin:Object.assign({},f,{goals:gl})});U.render()});U.render()},
+ 'fin-goal-new':()=>openModal(`${mhead('Mục tiêu tài chính')}<form data-form="fin-goal" class="stack">${field('Loại mục tiêu',`<select name="type">${Object.entries(GT).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`,'Tiết kiệm, mua đồ, trả nợ, đầu tư: góp dần bằng nút Gửi. Giới hạn chi và Thu nhập tháng: app tự tính từ các khoản đã ghi.')}${field('Tên mục tiêu','<input name="name" required maxlength="40" autocomplete="off" placeholder="vd: Quỹ khẩn cấp, Laptop, Giới hạn trà sữa">')}${field('Số tiền (₫)','<input name="target" inputmode="numeric" required autocomplete="off" placeholder="vd: 10tr">','Với Giới hạn chi và Thu nhập tháng, đây là số tiền mỗi tháng.')}<div data-gcat hidden>${field('Nhóm chi bị giới hạn',`<select name="cat">${CATS.map(k=>`<option value="${k.id}">${k.vi}</option>`).join('')}</select>`)}</div><div data-gdue>${field('Hạn hoàn thành (không bắt buộc)','<input type="date" name="due" min="'+today()+'">')}</div>${mfoot('Tạo')}</form>`),
+ 'fin-goal-del':el=>{const f=(S.profile&&S.profile.fin)||{};const gl=goals();const g=gl.find(x=>x.id===el.dataset.id);if(!g)return;saveProfile({fin:Object.assign({},f,{goals:gl.filter(x=>x.id!==g.id)})});toast('Đã xóa mục tiêu. Các khoản đã gửi vẫn được giữ.',()=>{saveProfile({fin:Object.assign({},f,{goals:gl})});U.render()});U.render()},
  'fin-csv':async()=>{
   const m=mon(),es=entriesAll(m);const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const gn=id=>(goals().find(g=>g.id===id)||{name:'Chung'}).name;
