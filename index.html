@@ -1740,12 +1740,133 @@ Object.assign(FORMS,{
 U.post=()=>{pmChip();if(PM.open&&PM.st&&!$('#focus-root'))pmRun()};
 
 /* ========== ÔN TẬP (flashcard) ========== */
-const RV={queue:[],i:0,shown:false,done:0,again:0,deck:'all'};
-function rvStart(deck){
- const q=dueCards(deck).sort((a,b)=>a.due.localeCompare(b.due)).map(c=>c.id).slice(0,60);
- if(!q.length){toast('Không có thẻ nào đến hạn');return}
- Object.assign(RV,{queue:q,i:0,shown:false,done:0,again:0,deck});rvShow();
+const RV={queue:[],i:0,shown:false,done:0,again:0,deck:'all',opt:null,modes:{},res:null,cram:false};
+const RVD={mode:'de-vi',scope:'due',order:'due',max:20,speak:false,flip:false};
+const RVM=[['de-vi','Đức → Việt','Thấy từ Đức, nhớ nghĩa'],['vi-de','Việt → Đức','Thấy nghĩa, nhớ từ Đức'],['en-de','Anh → Đức','Cần có nghĩa tiếng Anh'],['de-en','Đức → Anh','Cần có nghĩa tiếng Anh'],['type','Gõ đáp án','Tự gõ từ Đức, app chấm'],['art','Đoán mạo từ','Chọn der, die hoặc das'],['cloze','Điền chỗ trống','Câu ví dụ bị che từ cần nhớ'],['mix','Trộn nhiều kiểu','Mỗi thẻ một kiểu ngẫu nhiên']];
+const RVS=[['due','Đến hạn (theo lịch)'],['hard','Thẻ hay sai (luyện thêm)'],['all','Tất cả thẻ (luyện thêm)']];
+const rvOpt=()=>({...RVD,...((S.profile&&S.profile.rvOpt)||{})});
+const deckMatch=(c,deck)=>!deck||deck==='all'||c.deck===deck||(deck==='sub'&&c.deck.startsWith('sub:'));
+function rvPool(deck,scope){
+ const all=cards().filter(c=>deckMatch(c,deck));
+ return scope==='hard'?all.filter(c=>(c.lapses||0)>0):scope==='all'?all:all.filter(c=>isDue(c,today()));
 }
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function rvSetup(deck){
+ const o=rvOpt();RV.deck=deck;const hasVocab=cards().some(c=>deckMatch(c,deck)&&c.kind==='vocab');
+ const cnt=sc=>rvPool(deck,sc).length;
+ openModal(`${mhead('Tùy chọn buổi ôn','Chọn cách học rồi bắt đầu. Lựa chọn được nhớ cho lần sau.')}<form data-form="rv-go" class="stack"><input type="hidden" name="deck" value="${esc(deck)}">
+ ${field('Phạm vi thẻ',`<select name="scope">${RVS.map(([k,l])=>`<option value="${k}"${o.scope===k?' selected':''}>${l} · ${cnt(k)} thẻ</option>`).join('')}</select>`,'Chỉ phạm vi "Đến hạn" thay đổi lịch ôn. Luyện thêm thì không đổi lịch và không nhận XP.')}
+ ${hasVocab?field('Kiểu học từ vựng',`<select name="mode">${RVM.map(([k,l,h])=>`<option value="${k}"${o.mode===k?' selected':''}>${l} · ${h}</option>`).join('')}</select>`,'Thẻ thiếu dữ liệu (chưa có nghĩa Anh, chưa có câu ví dụ) tự dùng kiểu Đức → Việt.'):''}
+ <div class="fgrid">${field('Thứ tự',`<select name="order"><option value="due"${o.order==='due'?' selected':''}>Cũ nhất trước</option><option value="rand"${o.order==='rand'?' selected':''}>Ngẫu nhiên</option></select>`)}${field('Số thẻ tối đa',`<select name="max">${[10,20,40,60,100].map(n=>`<option${o.max===n?' selected':''}>${n}</option>`).join('')}</select>`)}</div>
+ <label class="row sm" style="gap:8px"><input type="checkbox" name="flip"${o.flip?' checked':''}> Đảo mặt trước và mặt sau (thẻ thường)</label>
+ ${hasVocab&&window.speechSynthesis?`<label class="row sm" style="gap:8px"><input type="checkbox" name="speak"${o.speak?' checked':''}> Tự đọc tiếng Đức khi hiện từ</label>`:''}
+ <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-act="close">Hủy</button><button class="btn pri" type="submit">Bắt đầu ôn</button></div></form>`);
+}
+function rvStart(deck,o){
+ o=o||rvOpt();
+ let pool=rvPool(deck,o.scope);
+ pool=o.order==='rand'?shuffle(pool):pool.sort((a,b)=>a.due.localeCompare(b.due));
+ const q=pool.map(c=>c.id).slice(0,o.max||20);
+ if(!q.length){toast(o.scope==='hard'?'Chưa có thẻ nào từng sai':'Không có thẻ nào trong phạm vi này');return}
+ Object.assign(RV,{queue:q,i:0,shown:false,done:0,again:0,deck,opt:o,modes:{},res:null,cram:o.scope!=='due'});rvShow();
+}
+const deWord=c=>{const x=c.extra||{};return((x.article?x.article+' ':'')+c.front).trim()};
+const normDe=t=>String(t||'').toLowerCase().trim().replace(/^(der|die|das)\s+/,'').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/\s+/g,' ');
+function clozeOf(c){
+ const x=c.extra||{};const ex=x.example||'';if(!ex)return null;
+ const w=c.front.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const re=new RegExp('(^|[^A-Za-zÄÖÜäöüß])('+w+'[A-Za-zÄÖÜäöüß]{0,3})(?![A-Za-zÄÖÜäöüß])','i');
+ return re.test(ex)?ex.replace(re,(m,a)=>a+'_____'):null;
+}
+function modeOf(c){
+ if(RV.modes[c.id])return RV.modes[c.id];
+ const x=c.extra||{};let m=RV.opt.mode||'de-vi';
+ const ok={ 'en-de':!!x.en,'de-en':!!x.en,cloze:!!clozeOf(c),art:!!x.article,type:true,'vi-de':true,'de-vi':true};
+ if(c.kind!=='vocab')m='plain';
+ else{
+  if(m==='mix'){const opts=Object.keys(ok).filter(k=>ok[k]);m=opts[Math.floor(Math.random()*opts.length)]}
+  if(!ok[m])m='de-vi';
+ }
+ return RV.modes[c.id]=m;
+}
+const speakBtn=t=>window.speechSynthesis&&t?`<button type="button" class="btn ghost sm" data-act="rv-say" data-t="${esc(t)}" aria-label="Nghe phát âm">Nghe</button>`:'';
+function say(t){
+ const ss=window.speechSynthesis;
+ if(!ss||typeof SpeechSynthesisUtterance==='undefined'){toast('Trình duyệt này không hỗ trợ đọc giọng nói');return}
+ try{
+  const vs=ss.getVoices?ss.getVoices():[];
+  const v=vs.find(x=>/^de[-_]DE/i.test(x.lang))||vs.find(x=>/^de/i.test(x.lang));
+  if(!v&&vs.length){toast('Máy chưa có giọng tiếng Đức. iPhone: Cài đặt > Trợ năng > Nội dung đã đọc > Giọng nói > Tiếng Đức, tải một giọng.');}
+  const u=new SpeechSynthesisUtterance(t);u.lang=(v&&v.lang)||'de-DE';if(v)u.voice=v;u.rate=.85;u.volume=1;
+  let started=false;u.onstart=()=>{started=true};
+  u.onerror=e=>{if(e&&e.error&&e.error!=='canceled'&&e.error!=='interrupted')toast('Không phát được âm thanh ('+e.error+')')};
+  if(ss.speaking||ss.pending){ss.cancel();setTimeout(()=>ss.speak(u),120)}else{if(ss.paused)ss.resume();ss.speak(u)}
+  setTimeout(()=>{if(!started&&!ss.speaking)toast('Chưa nghe được? Kiểm tra công tắc im lặng bên hông iPhone, âm lượng media, và giọng tiếng Đức đã cài chưa.')},1800);
+ }catch(e){toast('Không phát được âm thanh')}
+}
+try{window.speechSynthesis&&speechSynthesis.getVoices()}catch(e){}
+function rvFaces(c){
+ const m=modeOf(c),x=c.extra||{};
+ const meta=`<div class="sm dim">${esc(x.pos||'')}${x.pron?' · '+esc(x.pron):''}</div>`;
+ const full=`<div class="big">${esc(deWord(c))} ${speakBtn(deWord(c))}</div>${x.plural?`<div class="sm dim">Số nhiều: ${esc(x.plural)}</div>`:''}${x.example?`<div class="sm dim"><i>${esc(x.example)}</i></div>`:''}${x.related?`<div class="xs mute">${esc(x.related)}</div>`:''}`;
+ const vi=`<div><b>${esc(c.back)}</b>${x.en?` <span class="dim">· ${esc(x.en)}</span>`:''}</div>`;
+ if(m==='plain'){const f=RV.opt.flip;return{m,front:`<div class="up">${esc((KIND.find(k=>k[0]===c.kind)||KIND[0])[1])}</div><div class="big" style="white-space:pre-wrap">${esc(f?c.back:c.front)}</div>`,back:`<div style="white-space:pre-wrap">${esc(f?c.front:c.back)}</div>`}}
+ if(m==='de-vi')return{m,say:deWord(c),front:`<div class="up">Đức → Việt</div><div class="big">${esc(c.front)} ${speakBtn(c.front)}</div>${meta}`,back:`${full}${vi}`};
+ if(m==='vi-de')return{m,say:deWord(c),front:`<div class="up">Việt → Đức</div><div class="big">${esc(c.back)}</div>${x.en?`<div class="sm dim">${esc(x.en)}</div>`:''}${x.pos?`<div class="sm dim">${esc(x.pos)}</div>`:''}`,back:full,sayBack:1};
+ if(m==='en-de')return{m,say:deWord(c),front:`<div class="up">Anh → Đức</div><div class="big">${esc(x.en)}</div>${x.pos?`<div class="sm dim">${esc(x.pos)}</div>`:''}`,back:`${full}${vi}`,sayBack:1};
+ if(m==='de-en')return{m,say:deWord(c),front:`<div class="up">Đức → Anh</div><div class="big">${esc(c.front)} ${speakBtn(c.front)}</div>${meta}`,back:`<div><b>${esc(x.en)}</b> <span class="dim">· ${esc(c.back)}</span></div>${full}`};
+ if(m==='cloze')return{m,say:deWord(c),front:`<div class="up">Điền chỗ trống</div><div class="big" style="font-size:1.2rem">${esc(clozeOf(c))}</div><div class="sm dim">Gợi ý: ${esc(c.back)}</div>`,back:full+vi,sayBack:1};
+ if(m==='type')return{m,say:deWord(c),front:`<div class="up">Gõ từ tiếng Đức</div><div class="big">${esc(c.back)}</div>${x.en?`<div class="sm dim">${esc(x.en)}</div>`:''}${x.pos?`<div class="sm dim">${esc(x.pos)}</div>`:''}`,back:full,sayBack:1};
+ return{m:'art',say:deWord(c),front:`<div class="up">Đoán mạo từ</div><div class="big">${esc(c.front)}</div><div class="sm dim">${esc(c.back)}</div>`,back:full+vi,sayBack:1};
+}
+function rvShow(){
+ const c=S.cards[RV.queue[RV.i]];
+ if(!c){rvFinish();return}
+ const f=rvFaces(c),m=f.m;
+ let res='';if(RV.shown&&RV.res)res=`<div class="chip ${RV.res.ok?'ok':'warn'}" style="align-self:center">${RV.res.ok?'Đúng':'Chưa đúng'}${RV.res.typed?': '+esc(RV.res.typed):''}</div>`;
+ let action;
+ if(RV.shown)action=`<div class="rate">${[['again','Lại','bad'],['hard','Khó',''],['good','Tốt','ok'],['easy','Dễ','gold']].map(([k,l,cl])=>`<button class="btn${RV.res&&((RV.res.ok&&k==='good')||(!RV.res.ok&&k==='again'))?' pri':''}" data-act="rv-rate" data-r="${k}"><b>${l}</b><span class="xs mute">${RV.cram?'luyện thêm':preview(c,k)}</span></button>`).join('')}</div>`;
+ else if(m==='type')action=`<form data-form="rv-check" class="stack"><input type="text" name="ans" id="rv-in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Gõ từ tiếng Đức (có hoặc không có mạo từ)"><div class="row" style="gap:8px"><button class="btn pri grow" type="submit">Kiểm tra</button><button type="button" class="btn" data-act="rv-show">Bỏ qua</button></div></form>`;
+ else if(m==='art')action=`<div class="row" style="gap:8px">${['der','die','das'].map(a=>`<button class="btn pri grow" data-act="rv-art" data-a="${a}">${a}</button>`).join('')}</div><button class="btn sm" data-act="rv-show">Bỏ qua</button>`;
+ else action=`<button class="btn pri" data-act="rv-show" id="rv-show">Hiện đáp án</button>`;
+ openModal(`${mhead(`Thẻ ${RV.i+1}/${RV.queue.length}${RV.cram?' · luyện thêm':''}`,'Tự nhớ lại trước, rồi mới xem đáp án.')}<div class="fc">${f.front}${RV.shown?`<hr style="border:0;border-top:1px solid var(--line);width:100%"><div class="stack s2">${res}${f.back}</div>`:''}</div>${action}`,'wide');
+ if(m==='type'&&!RV.shown){const el=$('#rv-in');if(el)try{el.focus()}catch(e){}}
+ if(RV.opt.speak&&f.say&&((!RV.shown&&!f.sayBack)||(RV.shown&&f.sayBack&&!RV.spoken))){say(f.say);if(RV.shown)RV.spoken=1}
+ if(!RV.shown)RV.spoken=0;
+}
+function rvFinish(){
+ closeModal();const total=RV.done;if(!total)return;const d=today();const before=snapLv();
+ let msg=`Xong ${total} thẻ`;
+ if(RV.cram){touch();after(before,msg+' (luyện thêm, không đổi lịch)');return}
+ const scope=RV.deck==='german'?'german':'srs';
+ if(total>=10&&RV.deck!=='none'){const got=award(scope==='german'?'german':'srs',d+'-sr-'+(RV.deck==='german'?'de':'all'),10,'intellect',RV.deck==='german'?'Ôn từ vựng tiếng Đức (Spaced Repetition)':'Spaced Repetition');if(got)msg+=' · +10 XP'}
+ touch();after(before,msg);
+}
+Object.assign(A,{
+ 'rv-start':el=>rvSetup(el.dataset.deck||'all'),
+ 'rv-show':()=>{RV.shown=true;rvShow()},
+ 'rv-say':el=>say(el.dataset.t),
+ 'rv-art':el=>{const c=S.cards[RV.queue[RV.i]];if(!c)return;const a=el.dataset.a,ok=a===((c.extra||{}).article||'');RV.res={ok,typed:a};RV.shown=true;rvShow()},
+ 'rv-rate':el=>{
+  const id=RV.queue[RV.i],c=S.cards[id];if(!c)return;const r=el.dataset.r;
+  if(!RV.cram)put('cards',schedule(c,r));RV.done++;if(r==='again'){RV.again++;RV.queue.push(id);delete RV.modes[id]}
+  if(!RV.cram){const d=today(),sid='rv-'+d,old=S.sessions[sid]||{id:sid,kind:'review',date:d,total:0,again:0};
+   put('sessions',{...old,total:old.total+1,again:old.again+(r==='again'?1:0)})}
+  RV.i++;RV.shown=false;RV.res=null;touch();rvShow();
+ }
+});
+Object.assign(FORMS,{
+ 'rv-go':f=>{
+  const g=n=>f.elements[n]?f.elements[n].value:'';const o={mode:g('mode')||rvOpt().mode,scope:g('scope')||'due',order:g('order')||'due',max:clamp(+g('max')||20,5,100),speak:!!(f.elements.speak&&f.elements.speak.checked),flip:!!(f.elements.flip&&f.elements.flip.checked)};
+  saveProfile({rvOpt:o});rvStart(g('deck')||'all',o);
+ },
+ 'rv-check':f=>{
+  const c=S.cards[RV.queue[RV.i]];if(!c)return;const t=f.elements.ans.value.trim();
+  const ok=!!t&&normDe(t)===normDe(c.front);RV.res={ok,typed:t};RV.shown=true;rvShow();
+ }
+});
+
+/* cardBody giữ lại cho nơi khác */
 function cardBody(c,back){
  const x=c.extra||{};
  if(c.kind==='vocab'){
@@ -1754,30 +1875,6 @@ function cardBody(c,back){
  }
  return back?`<div style="white-space:pre-wrap">${esc(c.back)}</div>`:`<div class="up">${esc((KIND.find(k=>k[0]===c.kind)||KIND[0])[1])}</div><div class="big" style="white-space:pre-wrap">${esc(c.front)}</div>`;
 }
-function rvShow(){
- const c=S.cards[RV.queue[RV.i]];
- if(!c){rvFinish();return}
- openModal(`${mhead(`Thẻ ${RV.i+1}/${RV.queue.length}`,'Tự nhớ lại trước, rồi mới xem đáp án.')}<div class="fc">${cardBody(c,false)}${RV.shown?`<hr style="border:0;border-top:1px solid var(--line);width:100%"><div class="stack s2">${cardBody(c,true)}</div>`:''}</div>
- ${RV.shown?`<div class="rate">${[['again','Lại','bad'],['hard','Khó',''],['good','Tốt','ok'],['easy','Dễ','gold']].map(([k,l,cl])=>`<button class="btn" data-act="rv-rate" data-r="${k}"><b>${l}</b><span class="xs mute">${preview(c,k)}</span></button>`).join('')}</div>`:`<button class="btn pri" data-act="rv-show" id="rv-show">Hiện đáp án</button>`}`,'wide');
-}
-function rvFinish(){
- closeModal();const total=RV.done;if(!total)return;const d=today();const before=snapLv();
- let msg=`Xong ${total} thẻ`;
- const scope=RV.deck==='german'?'german':'srs';
- if(total>=10&&RV.deck!=='none'){const got=award(scope==='german'?'german':'srs',d+'-sr-'+(RV.deck==='german'?'de':'all'),10,'intellect',RV.deck==='german'?'Ôn từ vựng tiếng Đức (Spaced Repetition)':'Spaced Repetition');if(got)msg+=' · +10 XP'}
- touch();after(before,msg);
-}
-Object.assign(A,{
- 'rv-start':el=>rvStart(el.dataset.deck||'all'),
- 'rv-show':()=>{RV.shown=true;rvShow()},
- 'rv-rate':el=>{
-  const id=RV.queue[RV.i],c=S.cards[id];if(!c)return;const r=el.dataset.r;
-  put('cards',schedule(c,r));RV.done++;if(r==='again'){RV.again++;RV.queue.push(id)}
-  const d=today(),sid='rv-'+d,old=S.sessions[sid]||{id:sid,kind:'review',date:d,total:0,again:0};
-  put('sessions',{...old,total:old.total+1,again:old.again+(r==='again'?1:0)});
-  RV.i++;RV.shown=false;touch();rvShow();
- }
-});
 
 /* ========== HỌC ĐẠI HỌC ========== */
 function vAcademic(){
@@ -1806,7 +1903,7 @@ function subjDetail(s){
   <div class="card stack"><div class="sec-h"><h3>Kỳ thi</h3><button class="btn sm" data-act="exam-new">${ic('plus')}Thêm kỳ thi</button></div>${ex.length?ex.map(examCard).join(''):'<p class="sm dim">Chưa có kỳ thi. Thêm ngày thi để có đếm ngược và checklist ôn.</p>'}</div>`;
  }else if(tab==='cards'){
   const cs=cards().filter(c=>c.deck==='sub:'+s.id);const due=cs.filter(c=>isDue(c,today())).length;
-  body=`<div class="sec-h"><div><h3>Thẻ ôn tập (${cs.length})</h3><p class="sm dim">${due} thẻ đến hạn hôm nay</p></div><div class="row wrap"><button class="btn sm" data-act="card-new" data-sid="${s.id}">${ic('plus')}Thêm thẻ</button><button class="btn pri sm" data-act="rv-start" data-deck="sub:${s.id}" ${due?'':'disabled'}>Ôn ngay</button></div></div>${cs.length?cardList(cs):empty('Chưa có thẻ','Tạo thẻ hỏi đáp, công thức, khái niệm hoặc lỗi sai để tự kiểm tra.')}`;
+  body=`<div class="sec-h"><div><h3>Thẻ ôn tập (${cs.length})</h3><p class="sm dim">${due} thẻ đến hạn hôm nay</p></div><div class="row wrap"><button class="btn sm" data-act="card-new" data-sid="${s.id}">${ic('plus')}Thêm thẻ</button><button class="btn pri sm" data-act="rv-start" data-deck="sub:${s.id}">Ôn ngay</button></div></div>${cs.length?cardList(cs):empty('Chưa có thẻ','Tạo thẻ hỏi đáp, công thức, khái niệm hoặc lỗi sai để tự kiểm tra.')}`;
  }else{
   const ms=(s.mistakes||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
   body=`<div class="sec-h"><div><h3>Nhật ký lỗi sai</h3><p class="sm dim">Ghi lỗi, nguyên nhân và cách sửa. Lỗi lặp lại nên chuyển thành thẻ lỗi sai.</p></div><button class="btn pri sm" data-act="mis-new">${ic('plus')}Ghi lỗi</button></div>${ms.length?ms.map(m=>`<div class="card stack s2"><div class="row between"><span class="xs mute">${dShort(m.date)}</span><div class="row"><button class="btn sm" data-act="mis-card" data-id="${m.id}">Tạo thẻ</button><button class="btn ghost sm" data-act="mis-del" data-id="${m.id}" aria-label="Xóa">${ic('x')}</button></div></div><div style="overflow-wrap:anywhere"><b>Lỗi:</b> ${esc(m.what)}</div><div class="dim" style="overflow-wrap:anywhere"><b>Cách đúng:</b> ${esc(m.fix)}</div></div>`).join(''):empty('Chưa ghi lỗi nào','Sau mỗi bài tập hoặc đề thử, ghi lại những chỗ sai.')}`;
@@ -1839,7 +1936,7 @@ function vReview(){
  const ma=all.filter(mastered).length,ret=retention();
  const decks=[['all','Tất cả'],['sub','Các môn'],['german','Tiếng Đức']];const dk=V.deck;
  const shown=all.filter(c=>dk==='all'||(dk==='sub'?c.deck.startsWith('sub:'):c.deck===dk)).filter(c=>!V.cardQ||c.front.toLowerCase().includes(V.cardQ.toLowerCase()));
- return `<div class="sec-h"><div><h2>Ôn tập lặp lại</h2><p class="sm dim">Lịch: Ngày 0, 1, 3, 7, 14, 30. Đánh giá Lại, Khó, Tốt, Dễ sẽ tự điều chỉnh lịch.</p></div><div class="row wrap"><button class="btn" data-act="card-new" data-sid="">${ic('plus')}Thẻ mới</button><button class="btn pri" data-act="rv-start" data-deck="${dk==='sub'?'sub':dk}" ${dueCards(dk).length?'':'disabled'}>Ôn ${dueCards(dk).length} thẻ</button></div></div>
+ return `<div class="sec-h"><div><h2>Ôn tập lặp lại</h2><p class="sm dim">Lịch: Ngày 0, 1, 3, 7, 14, 30. Đánh giá Lại, Khó, Tốt, Dễ sẽ tự điều chỉnh lịch.</p></div><div class="row wrap"><button class="btn" data-act="card-new" data-sid="">${ic('plus')}Thẻ mới</button><button class="btn pri" data-act="rv-start" data-deck="${dk==='sub'?'sub':dk}">Ôn ${dueCards(dk).length} thẻ</button></div></div>
  <div class="grid g3" style="gap:10px"><div class="card"><div class="up">Đến hạn hôm nay</div><div class="num" style="font-size:1.6rem;font-weight:700;color:var(--accent)">${dueN-overdue}</div></div><div class="card"><div class="up">Quá hạn</div><div class="num" style="font-size:1.6rem;font-weight:700;color:${overdue?'var(--danger)':'var(--fg)'}">${overdue}</div></div><div class="card"><div class="up">Nắm vững</div><div class="num" style="font-size:1.6rem;font-weight:700;color:var(--gold)">${ma}/${all.length}</div></div><div class="card"><div class="up">Tỷ lệ nhớ (30 ngày)</div><div class="num" style="font-size:1.6rem;font-weight:700">${ret===null?'—':ret+'%'}</div>${ret===null?'<div class="xs mute">cần ít nhất 10 lượt ôn</div>':''}</div></div>
  <div class="row wrap"><div class="seg" role="group" aria-label="Bộ thẻ">${decks.map(([id,l])=>`<button aria-pressed="${dk===id}" data-act="deck" data-id="${id}">${l}</button>`).join('')}</div><input type="text" id="card-q" data-change="card-q" placeholder="Tìm thẻ…" aria-label="Tìm thẻ" value="${esc(V.cardQ)}" style="max-width:220px"></div>
  ${shown.length?cardList(shown.slice()).replace(/^/,''):empty(all.length?'Không có thẻ khớp':'Chưa có thẻ nào','Tạo thẻ từ môn học (tab Chương) hoặc thẻ chung.',`<button class="btn pri" data-act="card-new" data-sid="">Tạo thẻ</button>`)}`;
@@ -1955,14 +2052,14 @@ function gHome(){
  return `<section class="card hero stack"><div class="sec-h"><div><div class="up">Trình độ hiện tại (tự đánh giá)</div><h2 style="font-size:1.6rem">${g.level}</h2></div><button class="btn sm" data-act="g-goals">${ic('edit')}Sửa mục tiêu</button></div>
  <div class="row" style="gap:6px">${CEFR.map((l,i)=>`<div class="grow stack s2" style="text-align:center"><div class="bar thin" style="${i<=ci?'background:var(--accent)':''}"></div><span class="xs ${i===ci?'':'mute'}" style="${i===ci?'color:var(--accent);font-weight:700':''}">${l}</span></div>`).join('')}</div>
  <div class="grid g3" style="gap:10px"><div><div class="up">Mục tiêu A2</div><div><b>${dShort(g.a2)}</b> <span class="chip ${dl2<0?'bad':''}">${dl2<0?'đã quá hạn':'còn '+dl2+' ngày'}</span></div></div><div><div class="up">Mục tiêu B2</div><div><b>${dShort(g.b2)}</b> <span class="chip">${dl4<0?'đã quá hạn':'còn '+dl4+' ngày'}</span></div></div><div><div class="up">Phút tuần này</div><div class="num" style="font-size:1.4rem;font-weight:700">${wm}</div></div></div></section>
- <div class="grid g2"><section class="card stack"><div class="sec-h"><h3>Buổi sáng</h3><span class="chip ${mins?'ok':''}">${mins} phút hôm nay</span></div><ul class="step-list sm">${['30 phút từ vựng','Đọc một đoạn văn','Trích từ mới và tạo thẻ','Ôn từ cũ bằng thẻ đến hạn'].map(x=>`<li>${x}</li>`).join('')}</ul><div class="row wrap"><button class="btn pri sm" data-act="rv-start" data-deck="german" ${due?'':'disabled'}>Ôn ${due} thẻ đến hạn</button><button class="btn sm" data-act="card-new" data-sid="" data-deck-g="1">${ic('plus')}Thêm từ</button></div></section>
+ <div class="grid g2"><section class="card stack"><div class="sec-h"><h3>Buổi sáng</h3><span class="chip ${mins?'ok':''}">${mins} phút hôm nay</span></div><ul class="step-list sm">${['30 phút từ vựng','Đọc một đoạn văn','Trích từ mới và tạo thẻ','Ôn từ cũ bằng thẻ đến hạn'].map(x=>`<li>${x}</li>`).join('')}</ul><div class="row wrap"><button class="btn pri sm" data-act="rv-start" data-deck="german">Ôn ${due} thẻ đến hạn</button><button class="btn sm" data-act="card-new" data-sid="" data-deck-g="1">${ic('plus')}Thêm từ</button></div></section>
  <section class="card stack"><div class="sec-h"><h3>Buổi tối</h3></div><ul class="step-list sm">${['30 phút Nghe hoặc Ngữ pháp','Nghe và đọc transcript','Luyện phát âm','Tạo câu ví dụ, thực hành nói'].map(x=>`<li>${x}</li>`).join('')}</ul><button class="btn sm" data-act="g-log" style="align-self:flex-start">${ic('plus')}Ghi buổi luyện</button></section></div>
  <section class="card stack"><h3>Hôm nay</h3>${td.length?td.map(s=>`<div class="tx"><div><b>${SKILLS.find(k=>k[0]===s.skill)?.[1]||s.skill}</b> · ${s.min} phút<div class="sm dim" style="overflow-wrap:anywhere">${esc(s.note)}</div></div><div class="d ${s.xp?'pos':'zero'}">${s.xp?sgn(s.xp):'0'}</div></div>`).join(''):'<p class="sm dim">Chưa ghi buổi luyện nào hôm nay. Chỉ cần 10 phút cũng được.</p>'}</section>`;
 }
 function gVocab(){
  const gc=cards().filter(c=>c.deck==='german');const due=dueCards('german').length;
  const q=V.cardQ.toLowerCase();const shown=gc.filter(c=>!q||c.front.toLowerCase().includes(q)||(c.back||'').toLowerCase().includes(q));
- return `<div class="sec-h"><div><h2>Từ vựng</h2><p class="sm dim">${gc.length} từ · ${due} đến hạn · ${gc.filter(mastered).length} nắm vững</p></div><div class="row wrap"><button class="btn pri" data-act="vb-open">${ic('plus')}Nạp nhanh</button><button class="btn" data-act="card-new" data-sid="" data-deck-g="1">${ic('plus')}Thêm 1 từ</button><button class="btn pri" data-act="rv-start" data-deck="german" ${due?'':'disabled'}>Ôn ${due} từ</button></div></div>
+ return `<div class="sec-h"><div><h2>Từ vựng</h2><p class="sm dim">${gc.length} từ · ${due} đến hạn · ${gc.filter(mastered).length} nắm vững</p></div><div class="row wrap"><button class="btn pri" data-act="vb-open">${ic('plus')}Nạp nhanh</button><button class="btn" data-act="card-new" data-sid="" data-deck-g="1">${ic('plus')}Thêm 1 từ</button><button class="btn pri" data-act="rv-start" data-deck="german">Ôn ${due} từ</button></div></div>
  <input type="text" id="card-q" data-change="card-q" placeholder="Tìm từ…" aria-label="Tìm từ" value="${esc(V.cardQ)}" style="max-width:260px">
  ${shown.length?`<div class="stack s2">${shown.sort((a,b)=>a.due.localeCompare(b.due)).map(c=>{const x=c.extra||{};return `<div class="card row between wrap" style="padding:11px 14px"><div class="grow stack s2" style="min-width:170px"><b style="overflow-wrap:anywhere">${esc(x.article||'')} ${esc(c.front)}${x.plural?` <span class="dim" style="font-weight:400">· ${esc(x.plural)}</span>`:''}</b><span class="sm dim" style="overflow-wrap:anywhere">${esc(c.back)}${x.en?' · '+esc(x.en):''}</span><div class="row wrap" style="gap:5px"><span class="chip ${isDue(c,today())?'warn':''}">${isDue(c,today())?'Đến hạn':'Sau '+nextDue(c)}</span>${mastered(c)?'<span class="chip gold">Nắm vững</span>':''}</div></div><div class="row"><button class="btn sm ghost" data-act="card-edit" data-id="${c.id}" aria-label="Sửa">${ic('edit')}</button><button class="btn sm ghost dng" data-act="card-del" data-id="${c.id}" aria-label="Xóa">${ic('trash')}</button></div></div>`}).join('')}</div>`:empty(gc.length?'Không có từ khớp':'Chưa có từ vựng','Thêm từ kèm mạo từ, số nhiều, nghĩa và câu ví dụ. Mỗi từ sẽ vào lịch ôn tập lặp lại.',`<button class="btn pri" data-act="card-new" data-sid="" data-deck-g="1">Thêm từ đầu tiên</button>`)}`;
 }
